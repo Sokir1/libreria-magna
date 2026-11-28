@@ -48,6 +48,18 @@ Abre **http://localhost:3000**. Para crear el administrador, configura `SEED_ADM
 
 Para Google, configura `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y el callback `http://localhost:3000/api/auth/google/callback` en tu consola de Google.
 
+## Ejecutar con Docker
+
+Requisitos: Docker con Compose v2. Desde la raíz del repositorio:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build --wait
+docker compose exec app node database/seed.js
+```
+
+Abre **http://localhost:3000** e inicia sesión con las credenciales demo de tu `.env`. La guía completa (variables, puertos, logs, acceso a PostgreSQL y reinicio) está en [docs/DOCKER.md](docs/DOCKER.md).
+
 ## Datos de demostración
 
 Además del administrador configurado en `.env`, `npm run seed` crea dos cuentas
