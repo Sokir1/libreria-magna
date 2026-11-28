@@ -10,13 +10,21 @@ const compression = require('compression');
 const cookieParser = require('cookie-parser');
 const { config } = require('../config/env');
 
+// Orígenes de terceros que las páginas actuales cargan por CDN:
+// Bootstrap y Chart.js (jsDelivr), jsPDF (cdnjs) y Google Fonts.
+// Deuda técnica registrada en docs/ARCHITECTURE.md: vendorizar estos
+// recursos en frontend/assets/vendor para volver a una CSP sin excepciones.
+const CDN_SCRIPTS = ['https://cdn.jsdelivr.net', 'https://cdnjs.cloudflare.com'];
+const CDN_ESTILOS = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com'];
+const ORIGENES_FUENTES = ['https://fonts.gstatic.com'];
+
 const directivasCsp = {
   'default-src': ["'self'"],
-  'script-src': ["'self'"],
+  'script-src': ["'self'", ...CDN_SCRIPTS],
   'script-src-attr': ["'none'"],
-  'style-src': ["'self'", "'unsafe-inline'"],
+  'style-src': ["'self'", "'unsafe-inline'", ...CDN_ESTILOS],
   'img-src': ["'self'", 'data:', 'https:'],
-  'font-src': ["'self'", 'data:'],
+  'font-src': ["'self'", 'data:', ...ORIGENES_FUENTES],
   'connect-src': ["'self'"],
   'object-src': ["'none'"],
   'base-uri': ["'self'"],
