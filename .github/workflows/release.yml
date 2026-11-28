@@ -1,0 +1,37 @@
+name: Publicar versión
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Crear GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@v4
+      - name: Empaquetar el backend sin node_modules
+        run: |
+          mkdir -p dist
+          git archive --format=zip --prefix="libreria-magna-backend/" \
+            -o "dist/libreria-magna-backend-${GITHUB_REF_NAME}.zip" HEAD:backend
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt)
+          unzip -l "dist/libreria-magna-backend-${GITHUB_REF_NAME}.zip" | tail -n 5
+      - name: Publicar GitHub Release con notas autogeneradas
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Librería Magna $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

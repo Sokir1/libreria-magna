@@ -1,0 +1,71 @@
+name: Informe de error
+description: Notifica un comportamiento incorrecto de Librería Magna.
+title: '[Error]: '
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por tomarte el tiempo de reportar un problema. Revisa la [guía de contribución](https://github.com/Sokir1/libreria-magna/blob/main/CONTRIBUTING.md) antes de continuar.
+
+        Si encontraste una vulnerabilidad, **no abras un issue público**: sigue el proceso privado descrito en [SECURITY.md](https://github.com/Sokir1/libreria-magna/blob/main/SECURITY.md).
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripción
+      description: ¿Qué ocurre y en qué parte de la aplicación?
+      placeholder: Al abrir el catálogo con la sesión iniciada, la lista aparece vacía aunque tengo libros guardados.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      description: Secuencia mínima y determinista que permite observar el problema.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Comportamiento esperado
+      description: ¿Qué debería haber ocurrido?
+    validations:
+      required: true
+  - type: textarea
+    id: real
+    attributes:
+      label: Comportamiento real
+      description: ¿Qué ocurrió en su lugar? Incluye mensajes de error sin datos personales.
+    validations:
+      required: true
+  - type: input
+    id: entorno
+    attributes:
+      label: Entorno
+      description: Versión de Node.js, PostgreSQL, navegador y sistema operativo.
+      placeholder: Node.js 22.11.0, PostgreSQL 16, Firefox 133, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: contexto
+    attributes:
+      label: Contexto adicional
+      description: Capturas, registros o cualquier detalle que ayude a reproducirlo. Quita credenciales y datos personales.
+    validations:
+      required: false
+  - type: checkboxes
+    id: verificaciones
+    attributes:
+      label: Verificaciones previas
+      options:
+        - label: Busqué en los issues existentes y no encontré uno igual.
+          required: true
+        - label: Quité credenciales, secretos y datos personales de todo el contenido adjunto.
+          required: true
+        - label: Entiendo que las vulnerabilidades se reportan en privado según SECURITY.md.
+          required: true

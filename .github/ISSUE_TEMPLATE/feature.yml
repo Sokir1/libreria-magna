@@ -1,0 +1,62 @@
+name: Propuesta de mejora
+description: Propón una funcionalidad o una mejora para Librería Magna.
+title: '[Mejora]: '
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Antes de abrir esta propuesta, revisa los issues existentes y la [guía de contribución](https://github.com/Sokir1/libreria-magna/blob/main/CONTRIBUTING.md). Para problemas de seguridad, usa el canal privado de [SECURITY.md](https://github.com/Sokir1/libreria-magna/blob/main/SECURITY.md).
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema o necesidad
+      description: ¿Qué limitación o necesidad motiva la propuesta?
+      placeholder: Al registrar la lectura no puedo indicar la fecha en que terminé el libro.
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+      description: Describe el comportamiento deseado y cómo lo usarías.
+    validations:
+      required: true
+  - type: dropdown
+    id: ambito
+    attributes:
+      label: Ámbito
+      description: ¿Qué parte del proyecto afecta?
+      options:
+        - Backend y API
+        - Frontend
+        - Base de datos
+        - Documentación
+        - CI/CD y herramientas
+        - Otro
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas
+      description: Soluciones o rodeos que ya probaste y por qué no alcanzan.
+    validations:
+      required: false
+  - type: textarea
+    id: contexto
+    attributes:
+      label: Contexto adicional
+      description: Bocetos, referencias o ejemplos. No incluyas datos personales ni secretos.
+    validations:
+      required: false
+  - type: checkboxes
+    id: verificaciones
+    attributes:
+      label: Verificaciones previas
+      options:
+        - label: Busca propuestas similares en los issues existentes.
+          required: true
+        - label: La propuesta mantiene el alcance del proyecto y no requiere servicios externos de pago.
+          required: true
