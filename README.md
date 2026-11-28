@@ -48,6 +48,14 @@ Abre **http://localhost:3000**. Para crear el administrador, configura `SEED_ADM
 
 Para Google, configura `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y el callback `http://localhost:3000/api/auth/google/callback` en tu consola de Google.
 
+## Datos de demostración
+
+Además del administrador configurado en `.env`, `npm run seed` crea dos cuentas
+lectoras (`demo_lectora@example.com` y `demo_lector@example.com`) y 30 libros
+repartidos entre las tres. Es idempotente, nunca modifica cuentas existentes y
+acepta `--reset-demo` para volver a sembrar solo los datos demo. Guía completa,
+credenciales y forma de extenderlo: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md).
+
 ## Verificaciones
 
 ```powershell
