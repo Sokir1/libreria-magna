@@ -1,50 +1,119 @@
 // ============================================================
 // services/authService.js
-// Lógica de negocio para autenticación de usuarios
+// Lógica de negocio de usuarios: autenticación, listado paginado,
+// roles y perfil.
 // ============================================================
 const pool = require('../config/db');
 const bcrypt = require('bcrypt');
+const { patronContiene, normalizarPaginacion } = require('./sql');
 
 const SALT_ROUNDS = 10;
+const ESCAPE_LIKE = "ESCAPE '\\'";
 
 async function findUserByEmail(email) {
-  const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
-  return result.rows[0] || null;
+  const resultado = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+  return resultado.rows[0] || null;
 }
 
 async function findUserById(id) {
-  const result = await pool.query('SELECT id, name, email, role, avatar_url, created_at FROM users WHERE id = $1', [id]);
-  return result.rows[0] || null;
+  const resultado = await pool.query(
+    'SELECT id, name, email, role, avatar_url, created_at FROM users WHERE id = $1',
+    [id]
+  );
+  return resultado.rows[0] || null;
 }
 
 async function createUser({ name, email, password, role = 'user' }) {
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
-  const result = await pool.query(
-    'INSERT INTO users (name, email, password, role) VALUES ($1, $2, $3, $4) RETURNING id, name, email, role, created_at',
+  const resultado = await pool.query(
+    `INSERT INTO users (name, email, password, role)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, name, email, role, created_at`,
     [name, email, hashedPassword, role]
   );
-  return result.rows[0];
+  return resultado.rows[0];
 }
 
 async function validatePassword(plainPassword, hashedPassword) {
   return bcrypt.compare(plainPassword, hashedPassword);
 }
 
-async function getAllUsers() {
-  const result = await pool.query('SELECT id, name, email, role, created_at FROM users ORDER BY created_at DESC');
-  return result.rows;
+/** Listado paginado del panel admin, con búsqueda opcional por nombre/email. */
+async function getUsers({ page = 1, limit = 20, q, role } = {}) {
+  const { pagina, tamano, offset } = normalizarPaginacion({ page, limit });
+  const condiciones = [];
+  const valores = [];
+
+  if (role) {
+    valores.push(role);
+    condiciones.push(`u.role = $${valores.length}`);
+  }
+  if (q && q.trim() !== '') {
+    valores.push(patronContiene(q.trim()));
+    condiciones.push(
+      `(u.name ILIKE $${valores.length} ${ESCAPE_LIKE} OR u.email ILIKE $${valores.length} ${ESCAPE_LIKE})`
+    );
+  }
+  const where = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
+
+  const totalResultado = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM users u ${where}`,
+    valores
+  );
+  const filasResultado = await pool.query(
+    `SELECT u.id, u.name, u.email, u.role, u.avatar_url, u.created_at
+       FROM users u
+       ${where}
+      ORDER BY u.created_at DESC, u.id DESC
+      LIMIT $${valores.length + 1} OFFSET $${valores.length + 2}`,
+    [...valores, tamano, offset]
+  );
+
+  return {
+    rows: filasResultado.rows,
+    total: totalResultado.rows[0].total,
+    page: pagina,
+    limit: tamano,
+  };
 }
 
 async function updateUserRole(userId, newRole) {
-  const result = await pool.query(
+  const resultado = await pool.query(
     'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, name, email, role',
     [newRole, userId]
   );
-  return result.rows[0];
+  return resultado.rows[0] || null;
 }
 
 async function deleteUser(userId) {
-  await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+  const resultado = await pool.query('DELETE FROM users WHERE id = $1 RETURNING id', [userId]);
+  return resultado.rows[0] || null;
+}
+
+/** Actualiza solo los campos de perfil permitidos. */
+async function updateProfile(userId, { name, avatar_url } = {}) {
+  const asignaciones = [];
+  const valores = [];
+
+  if (name !== undefined) {
+    valores.push(name);
+    asignaciones.push(`name = $${valores.length}`);
+  }
+  if (avatar_url !== undefined) {
+    valores.push(avatar_url);
+    asignaciones.push(`avatar_url = $${valores.length}`);
+  }
+  if (asignaciones.length === 0) return null;
+
+  valores.push(userId);
+  const resultado = await pool.query(
+    `UPDATE users
+        SET ${asignaciones.join(', ')}
+      WHERE id = $${valores.length}
+      RETURNING id, name, email, role, avatar_url, created_at`,
+    valores
+  );
+  return resultado.rows[0] || null;
 }
 
 module.exports = {
@@ -52,7 +121,8 @@ module.exports = {
   findUserById,
   createUser,
   validatePassword,
-  getAllUsers,
+  getUsers,
   updateUserRole,
   deleteUser,
+  updateProfile,
 };

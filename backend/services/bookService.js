@@ -1,83 +1,220 @@
 // ============================================================
 // services/bookService.js
-// Lógica de negocio para el CRUD de libros
+// Lógica de negocio del CRUD de libros. Todo el SQL usa
+// parámetros ($n); solo las columnas de orden salen de una lista
+// blanca, nunca de la entrada del cliente.
 // ============================================================
 const pool = require('../config/db');
+const { patronContiene, normalizarPaginacion } = require('./sql');
 
-// Listar libros (de un usuario o todos si es admin)
-async function getBooks(userId = null) {
-  if (userId) {
-    const result = await pool.query(
-      'SELECT * FROM books WHERE user_id = $1 ORDER BY updated_at DESC',
-      [userId]
-    );
-    return result.rows;
+const ESCAPE_LIKE = "ESCAPE '\\'";
+
+// Lista blanca de columnas de orden. La clave es el valor aceptado
+// por la API y el valor es el identificador SQL permitido.
+const COLUMNAS_ORDEN = Object.freeze({
+  updated_at: 'b.updated_at',
+  title: 'b.title',
+  author: 'b.author',
+  rating: 'b.rating',
+});
+
+function construirFiltros({ userId, q, status }) {
+  const condiciones = [];
+  const valores = [];
+
+  if (userId !== null && userId !== undefined) {
+    valores.push(userId);
+    condiciones.push(`b.user_id = $${valores.length}`);
   }
-  // Admin: todos los libros
-  const result = await pool.query(
-    `SELECT books.*, users.name as owner_name
-     FROM books JOIN users ON books.user_id = users.id
-     ORDER BY updated_at DESC`
-  );
-  return result.rows;
-}
-
-// Obtener un libro por ID
-async function getBookById(id) {
-  const result = await pool.query('SELECT * FROM books WHERE id = $1', [id]);
-  return result.rows[0] || null;
-}
-
-// Crear libro
-async function createBook({ title, author, genre, status, rating, notes, cover_url, userId }) {
-  const result = await pool.query(
-    `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING *`,
-    [title, author, genre || 'General', status || 'por_leer', rating || 0, notes || '', cover_url || '', userId]
-  );
-  return result.rows[0];
-}
-
-// Actualizar libro
-async function updateBook(id, { title, author, genre, status, rating, notes, cover_url }) {
-  const result = await pool.query(
-    `UPDATE books SET title=$1, author=$2, genre=$3, status=$4, rating=$5, notes=$6, cover_url=$7, updated_at=CURRENT_TIMESTAMP
-     WHERE id=$8 RETURNING *`,
-    [title, author, genre, status, rating, notes, cover_url, id]
-  );
-  return result.rows[0];
-}
-
-// Eliminar libro
-async function deleteBook(id) {
-  await pool.query('DELETE FROM books WHERE id = $1', [id]);
-}
-
-// Estadísticas de un usuario
-async function getStats(userId) {
-  const total = await pool.query('SELECT COUNT(*) FROM books WHERE user_id = $1', [userId]);
-  const leidos = await pool.query("SELECT COUNT(*) FROM books WHERE user_id = $1 AND status = 'leido'", [userId]);
-  const leyendo = await pool.query("SELECT COUNT(*) FROM books WHERE user_id = $1 AND status = 'leyendo'", [userId]);
-  const porLeer = await pool.query("SELECT COUNT(*) FROM books WHERE user_id = $1 AND status = 'por_leer'", [userId]);
-  const avgRating = await pool.query("SELECT AVG(rating) FROM books WHERE user_id = $1 AND rating > 0", [userId]);
+  if (status) {
+    valores.push(status);
+    condiciones.push(`b.status = $${valores.length}`);
+  }
+  if (q && q.trim() !== '') {
+    valores.push(patronContiene(q.trim()));
+    condiciones.push(
+      `(b.title ILIKE $${valores.length} ${ESCAPE_LIKE} OR b.author ILIKE $${valores.length} ${ESCAPE_LIKE})`
+    );
+  }
 
   return {
-    total: parseInt(total.rows[0].count),
-    leidos: parseInt(leidos.rows[0].count),
-    leyendo: parseInt(leyendo.rows[0].count),
-    por_leer: parseInt(porLeer.rows[0].count),
-    promedio_rating: parseFloat(avgRating.rows[0].avg || 0).toFixed(1),
+    valores,
+    where: condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '',
   };
 }
 
-// Buscar libros por título o autor
-async function searchBooks(userId, query) {
-  const result = await pool.query(
-    `SELECT * FROM books WHERE user_id = $1 AND (LOWER(title) LIKE $2 OR LOWER(author) LIKE $2) ORDER BY updated_at DESC`,
-    [userId, `%${query.toLowerCase()}%`]
+/**
+ * Lista libros paginados. `userId = null` significa "todos" y solo se
+ * usa desde el controlador cuando la sesión es de administrador.
+ * `limit = null` desactiva la paginación (compatibilidad con ?all=true).
+ */
+async function getBooks({
+  userId = null,
+  page = 1,
+  limit = 20,
+  q,
+  status,
+  sort = 'updated_at',
+  order = 'desc',
+} = {}) {
+  const sinLimite = limit === null;
+  const { pagina, tamano, offset } = normalizarPaginacion({ page, limit });
+  const { valores, where } = construirFiltros({ userId, q, status });
+
+  const columna =
+    Object.prototype.hasOwnProperty.call(COLUMNAS_ORDEN, sort) && COLUMNAS_ORDEN[sort]
+      ? COLUMNAS_ORDEN[sort]
+      : COLUMNAS_ORDEN.updated_at;
+  const direccion = order === 'asc' ? 'ASC' : 'DESC';
+
+  const totalResultado = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM books b ${where}`,
+    valores
   );
-  return result.rows;
+
+  const limiteSql = sinLimite
+    ? ''
+    : `LIMIT $${valores.length + 1} OFFSET $${valores.length + 2}`;
+  const parametrosFilas = sinLimite ? valores : [...valores, tamano, offset];
+
+  const filasResultado = await pool.query(
+    `SELECT b.*, u.name AS owner_name
+       FROM books b
+       JOIN users u ON u.id = b.user_id
+       ${where}
+      ORDER BY ${columna} ${direccion}, b.id ${direccion}
+      ${limiteSql}`,
+    parametrosFilas
+  );
+
+  return {
+    rows: filasResultado.rows,
+    total: totalResultado.rows[0].total,
+    page: pagina,
+    limit: sinLimite ? null : tamano,
+  };
+}
+
+/**
+ * Devuelve el libro solo si existe y pertenece al usuario o si quien
+ * consulta es administrador. Un null se traduce a 404 en el controlador.
+ */
+async function getBookById(id, { userId = null, isAdmin = false } = {}) {
+  const resultado = await pool.query(
+    `SELECT b.*, u.name AS owner_name
+       FROM books b
+       JOIN users u ON u.id = b.user_id
+      WHERE b.id = $1 AND ($2::boolean OR b.user_id = $3::integer)`,
+    [id, Boolean(isAdmin), userId]
+  );
+  return resultado.rows[0] || null;
+}
+
+async function createBook({
+  title,
+  author,
+  genre,
+  status,
+  rating,
+  notes,
+  cover_url,
+  userId,
+}) {
+  const resultado = await pool.query(
+    `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING *`,
+    [
+      title,
+      author,
+      genre ?? 'General',
+      status ?? 'por_leer',
+      rating ?? 0,
+      notes ?? '',
+      cover_url ?? '',
+      userId,
+    ]
+  );
+  return resultado.rows[0];
+}
+
+/**
+ * Actualiza solo los campos enviados. La condición de propiedad va en
+ * el mismo UPDATE, así no hay ventana entre comprobar y escribir.
+ */
+async function updateBook(id, { userId = null, isAdmin = false, datos = {} } = {}) {
+  const asignaciones = [];
+  const valores = [];
+
+  for (const campo of ['title', 'author', 'genre', 'status', 'rating', 'notes', 'cover_url']) {
+    if (datos[campo] !== undefined) {
+      valores.push(datos[campo]);
+      asignaciones.push(`${campo} = $${valores.length}`);
+    }
+  }
+  if (asignaciones.length === 0) return null;
+
+  valores.push(id);
+  const indiceId = valores.length;
+  valores.push(Boolean(isAdmin));
+  const indiceAdmin = valores.length;
+  valores.push(userId);
+  const indiceUsuario = valores.length;
+
+  const resultado = await pool.query(
+    `UPDATE books
+        SET ${asignaciones.join(', ')}, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $${indiceId}
+        AND ($${indiceAdmin}::boolean OR user_id = $${indiceUsuario}::integer)
+      RETURNING *`,
+    valores
+  );
+  return resultado.rows[0] || null;
+}
+
+/** Elimina el libro solo si es del usuario (o si es admin). null → 404. */
+async function deleteBook(id, { userId = null, isAdmin = false } = {}) {
+  const resultado = await pool.query(
+    `DELETE FROM books
+      WHERE id = $1 AND ($2::boolean OR user_id = $3::integer)
+      RETURNING id`,
+    [id, Boolean(isAdmin), userId]
+  );
+  return resultado.rows[0] || null;
+}
+
+/** Resumen del usuario en una sola consulta con agregados FILTER. */
+async function getStats(userId) {
+  const resultado = await pool.query(
+    `SELECT
+        COUNT(*)::int AS total,
+        (COUNT(*) FILTER (WHERE status = 'leido'))::int AS leidos,
+        (COUNT(*) FILTER (WHERE status = 'leyendo'))::int AS leyendo,
+        (COUNT(*) FILTER (WHERE status = 'por_leer'))::int AS por_leer,
+        (COUNT(*) FILTER (WHERE status = 'abandonado'))::int AS abandonados,
+        COALESCE((AVG(rating) FILTER (WHERE rating > 0))::float, 0) AS promedio_rating
+       FROM books
+      WHERE user_id = $1`,
+    [userId]
+  );
+
+  const fila = resultado.rows[0];
+  return {
+    total: fila.total,
+    leidos: fila.leidos,
+    leyendo: fila.leyendo,
+    por_leer: fila.por_leer,
+    abandonados: fila.abandonados,
+    promedio_rating: Number(fila.promedio_rating || 0).toFixed(1),
+  };
+}
+
+/**
+ * Compatibilidad con /api/books/search: reutiliza getBooks para no
+ * duplicar SQL. La búsqueda es el mismo listado con `q`.
+ */
+async function searchBooks(userId, query, opciones = {}) {
+  return getBooks({ ...opciones, userId, q: query });
 }
 
 module.exports = {

@@ -1,129 +1,134 @@
 // ============================================================
 // controllers/bookController.js
-// CRUD completo de libros. Cada usuario ve solo sus libros.
-// El admin puede ver todos con ?all=true
+// CRUD de libros. La propiedad se comprueba en el servicio y un
+// recurso ajeno responde 404 (no se filtra si existe).
 // ============================================================
 const bookService = require('../services/bookService');
+const {
+  responderError,
+  responderLista,
+  esDatoDemasiadoLargo,
+} = require('./helpers');
 
-// GET /api/books
-async function getBooks(req, res, next) {
-  try {
-    const user = req.session.user;
-    const wantAll = req.query.all === 'true' && user.role === 'admin';
-    const books = await bookService.getBooks(wantAll ? null : user.id);
-    res.json({ books });
-  } catch (err) {
-    next(err);
-  }
+// GET /api/books?page=&limit=&q=&status=&sort=&order=
+async function getBooks(req, res) {
+  const { page, limit, q, status, sort, order, all } = req.query;
+  const user = req.session.user;
+  const todos = all === true && user.role === 'admin';
+
+  const { rows, total } = await bookService.getBooks({
+    userId: todos ? null : user.id,
+    page,
+    limit: todos ? null : limit,
+    q,
+    status,
+    sort,
+    order,
+  });
+
+  return responderLista(res, {
+    filas: rows,
+    total,
+    page: todos ? 1 : page,
+    limit: todos ? total : limit,
+    alias: 'books',
+  });
 }
 
 // GET /api/books/search?q=texto
-async function searchBooks(req, res, next) {
-  try {
-    const query = req.query.q || '';
-    if (!query.trim()) return res.json({ books: [] });
-    const books = await bookService.searchBooks(req.session.user.id, query);
-    res.json({ books });
-  } catch (err) {
-    next(err);
+async function searchBooks(req, res) {
+  const { page, limit, q, status, sort, order } = req.query;
+
+  if (!q) {
+    return responderLista(res, { filas: [], total: 0, page, limit, alias: 'books' });
   }
+
+  const { rows, total } = await bookService.searchBooks(req.session.user.id, q, {
+    page,
+    limit,
+    status,
+    sort,
+    order,
+  });
+
+  return responderLista(res, { filas: rows, total, page, limit, alias: 'books' });
 }
 
 // GET /api/books/stats
-async function getStats(req, res, next) {
-  try {
-    const stats = await bookService.getStats(req.session.user.id);
-    res.json({ stats });
-  } catch (err) {
-    next(err);
-  }
+async function getStats(req, res) {
+  const stats = await bookService.getStats(req.session.user.id);
+  return res.json({ stats });
 }
 
 // GET /api/books/:id
-async function getBookById(req, res, next) {
-  try {
-    const book = await bookService.getBookById(req.params.id);
-    if (!book) return res.status(404).json({ error: 'Libro no encontrado' });
+async function getBookById(req, res) {
+  const user = req.session.user;
+  const book = await bookService.getBookById(req.params.id, {
+    userId: user.id,
+    isAdmin: user.role === 'admin',
+  });
 
-    const user = req.session.user;
-    if (user.role !== 'admin' && book.user_id !== user.id) {
-      return res.status(403).json({ error: 'No tienes acceso a este libro' });
-    }
-    res.json({ book });
-  } catch (err) {
-    next(err);
-  }
+  if (!book) return responderError(req, res, 404, 'Libro no encontrado');
+  return res.json({ book });
 }
 
 // POST /api/books
-async function createBook(req, res, next) {
+async function createBook(req, res) {
+  let book;
   try {
-    const { title, author, genre, status, rating, notes, cover_url } = req.body;
-
-    if (!title || !title.trim()) {
-      return res.status(400).json({ error: 'El título es obligatorio' });
-    }
-    if (!author || !author.trim()) {
-      return res.status(400).json({ error: 'El autor es obligatorio' });
-    }
-
-    const book = await bookService.createBook({
-      title: title.trim(),
-      author: author.trim(),
-      genre, status, rating, notes, cover_url,
-      userId: req.session.user.id,
+    book = await bookService.createBook({
+      ...req.body,
+      userId: req.session.user.id, // siempre de la sesión, nunca del body
     });
-
-    res.status(201).json({ message: 'Libro agregado', book });
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    if (esDatoDemasiadoLargo(error)) {
+      return responderError(req, res, 400, 'Alguno de los datos supera el largo permitido');
+    }
+    throw error;
   }
+
+  return res.status(201).json({ message: 'Libro agregado', book });
 }
 
 // PUT /api/books/:id
-async function updateBook(req, res, next) {
+async function updateBook(req, res) {
+  const user = req.session.user;
+  let book;
   try {
-    const existing = await bookService.getBookById(req.params.id);
-    if (!existing) return res.status(404).json({ error: 'Libro no encontrado' });
-
-    const user = req.session.user;
-    if (user.role !== 'admin' && existing.user_id !== user.id) {
-      return res.status(403).json({ error: 'No tienes permiso para editar este libro' });
-    }
-
-    const { title, author, genre, status, rating, notes, cover_url } = req.body;
-    const updated = await bookService.updateBook(req.params.id, {
-      title: title?.trim() || existing.title,
-      author: author?.trim() || existing.author,
-      genre: genre || existing.genre,
-      status: status || existing.status,
-      rating: rating !== undefined ? rating : existing.rating,
-      notes: notes !== undefined ? notes : existing.notes,
-      cover_url: cover_url !== undefined ? cover_url : existing.cover_url,
+    book = await bookService.updateBook(req.params.id, {
+      userId: user.id,
+      isAdmin: user.role === 'admin',
+      datos: req.body,
     });
-
-    res.json({ message: 'Libro actualizado', book: updated });
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    if (esDatoDemasiadoLargo(error)) {
+      return responderError(req, res, 400, 'Alguno de los datos supera el largo permitido');
+    }
+    throw error;
   }
+
+  if (!book) return responderError(req, res, 404, 'Libro no encontrado');
+  return res.json({ message: 'Libro actualizado', book });
 }
 
 // DELETE /api/books/:id
-async function deleteBook(req, res, next) {
-  try {
-    const existing = await bookService.getBookById(req.params.id);
-    if (!existing) return res.status(404).json({ error: 'Libro no encontrado' });
+async function deleteBook(req, res) {
+  const user = req.session.user;
+  const eliminado = await bookService.deleteBook(req.params.id, {
+    userId: user.id,
+    isAdmin: user.role === 'admin',
+  });
 
-    const user = req.session.user;
-    if (user.role !== 'admin' && existing.user_id !== user.id) {
-      return res.status(403).json({ error: 'No tienes permiso para eliminar este libro' });
-    }
-
-    await bookService.deleteBook(req.params.id);
-    res.json({ message: 'Libro eliminado' });
-  } catch (err) {
-    next(err);
-  }
+  if (!eliminado) return responderError(req, res, 404, 'Libro no encontrado');
+  return res.json({ message: 'Libro eliminado' });
 }
 
-module.exports = { getBooks, searchBooks, getStats, getBookById, createBook, updateBook, deleteBook };
+module.exports = {
+  getBooks,
+  searchBooks,
+  getStats,
+  getBookById,
+  createBook,
+  updateBook,
+  deleteBook,
+};
