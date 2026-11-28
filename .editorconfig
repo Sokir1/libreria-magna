@@ -1,0 +1,22 @@
+# EditorConfig: https://editorconfig.org
+# Mantiene un estilo mínimo y consistente entre editores sin pelear con
+# el formateador (Prettier) ni reformatear el código existente.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{js,json,css,html}]
+indent_size = 2
+
+[*.md]
+indent_size = 2
+
+# Los scripts de PowerShell se ejecutan en Windows y esperan CRLF.
+[*.ps1]
+end_of_line = crlf
