@@ -1,0 +1,34 @@
+# Contexto de build mínimo para la imagen de Librería Magna.
+
+# Control de versiones y metadatos del repositorio
+.git
+.gitignore
+.github
+README.md
+CONTRIBUTING.md
+docs
+scripts
+docker
+docker-compose.yml
+
+# Dependencias locales: se reinstalan dentro de la imagen
+**/node_modules
+
+# Secretos y configuración local
+.env
+.env.*
+backend/.env
+backend/.env.*
+
+# Archivos de sistema, temporales y registros
+**/*.log
+**/*.tmp
+**/.DS_Store
+**/Thumbs.db
+**/desktop.ini
+
+# Pruebas: no forman parte del runtime
+backend/test
+
+# Nota: las imágenes de frontend/assets/img se conservan porque todas
+# las usa la interfaz (fondos de página y recursos visuales).
