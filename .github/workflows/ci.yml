@@ -1,19 +1,149 @@
-name: Node checks
-on: [push, pull_request]
+name: Integración continua
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Clonar el repositorio
+        uses: actions/checkout@v4
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm test
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Ejecutar ESLint
+        run: npm run lint
+
+  test:
+    name: Pruebas (Node.js ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version:
+          - '22'
+          - '24'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@v4
+      - name: Configurar Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Ejecutar pruebas con cobertura
+        run: npm run test:coverage
+      - name: Generar resumen JSON de cobertura
+        if: always()
+        run: |
+          if [ -d coverage/tmp ] || [ -d .nyc_output ]; then
+            npx c8 report --reporter=json-summary || echo "::warning::No se pudo generar coverage/coverage-summary.json."
+          else
+            echo "No hay datos de cobertura crudos para resumir."
+          fi
+      - name: Publicar resumen de cobertura
+        if: always()
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const archivo = "coverage/coverage-summary.json";
+            const resumenPaso = process.env.GITHUB_STEP_SUMMARY;
+            if (!fs.existsSync(archivo)) {
+              console.log("No se generó coverage/coverage-summary.json; se omite el resumen.");
+              if (resumenPaso) {
+                fs.appendFileSync(
+                  resumenPaso,
+                  "## Cobertura de pruebas\n\nNo se generó `coverage/coverage-summary.json`; el resumen no está disponible. El reporte lcov se publica como artefacto.\n"
+                );
+              }
+              process.exit(0);
+            }
+            const { total } = JSON.parse(fs.readFileSync(archivo, "utf8"));
+            const lineas = [
+              "## Cobertura de pruebas",
+              "",
+              "| Métrica | Porcentaje |",
+              "| --- | ---: |",
+              `| Líneas | ${total.lines.pct}% |`,
+              `| Funciones | ${total.functions.pct}% |`,
+              `| Ramas | ${total.branches.pct}% |`,
+              `| Sentencias | ${total.statements.pct}% |`,
+              ""
+            ];
+            const reporte = lineas.join("\n");
+            console.log(reporte);
+            if (resumenPaso) {
+              fs.appendFileSync(resumenPaso, reporte);
+            }
+          '
+      - name: Publicar reporte lcov
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobertura-node-${{ matrix.node-version }}
+          path: backend/coverage/lcov.info
+          if-no-files-found: warn
+          retention-days: 7
+
+  docker:
+    name: Construir imagen Docker
+    needs:
+      - lint
+      - test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@v4
+      - name: Comprobar si existe backend/Dockerfile
+        id: dockerfile
+        run: |
+          if [ -f backend/Dockerfile ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Se encontró backend/Dockerfile."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Dockerfile ausente::Todavía no existe backend/Dockerfile; se omite la construcción de la imagen."
+          fi
+      - name: Configurar Buildx
+        if: steps.dockerfile.outputs.exists == 'true'
+        uses: docker/setup-buildx-action@v3
+      - name: Construir la imagen sin publicarla
+        if: steps.dockerfile.outputs.exists == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          tags: libreria-magna:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
