@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reporte privado de vulnerabilidades
+    url: https://github.com/Sokir1/libreria-magna/security/advisories/new
+    about: No abras un issue público para problemas de seguridad. Usa este canal privado.
+  - name: Guía de contribución
+    url: https://github.com/Sokir1/libreria-magna/blob/main/CONTRIBUTING.md
+    about: Convenciones, flujo de trabajo y verificaciones antes de enviar cambios.
+  - name: Documentación del proyecto
+    url: https://github.com/Sokir1/libreria-magna/blob/main/README.md
+    about: Requisitos, instalación y arquitectura de Librería Magna.
