@@ -1,59 +1,135 @@
-# Referencia de la API
+# Referencia de la API · Librería Magna
 
-API HTTP/JSON de Librería Magna. Se sirve desde el mismo proceso Express que entrega el frontend, con `PORT` por defecto `3000` (`http://localhost:3000`). La referencia cubre las **18 rutas** registradas en `backend/app.js` y los tres routers de `backend/routes/`.
+API HTTP/JSON servida por el mismo proceso Express que entrega el frontend
+(`http://localhost:3000` por defecto). La autenticación se basa en la cookie de
+sesión `connect.sid`; no hay tokens ni cabecera `Authorization`.
+
+> Esta referencia describe la API endurecida: entrada validada con zod,
+> respuestas paginadas, permisos por propietario y errores homogéneos.
+> Los cambios de contrato para el frontend están resumidos al final.
 
 ## Convenciones
 
 - Todas las rutas de datos empiezan con `/api`.
-- El cuerpo de las peticiones es JSON (`Content-Type: application/json`); `express.json()` y `express.urlencoded()` aceptan hasta **100 kb** por defecto.
-- La autenticación usa la cookie de sesión **`connect.sid`** (firmada, `httpOnly`, `sameSite=lax`, 24 h). No hay cabecera `Authorization` ni tokens.
-- Desde el navegador, las llamadas deben usar `credentials: 'include'` y el mismo origen. `frontend/js/main.js` centraliza esto en `apiFetch`.
-- Las respuestas exitosas son objetos JSON; los errores de la API tienen la forma `{ "error": "mensaje" }`.
-- Los identificadores son enteros `SERIAL`. Los `TIMESTAMP` se serializan como cadenas ISO 8601, por ejemplo `2026-01-15T12:00:00.000Z`.
-- No hay versionado de API, paginación ni filtros genéricos.
-- Una ruta `/api/*` desconocida no tiene manejador JSON: cae en el 404 HTML por defecto de Express.
+- Los cuerpos de petición son JSON (`Content-Type: application/json`).
+- La sesión se envía automáticamente desde el navegador con
+  `credentials: 'include'` (el proyecto usa el mismo origen).
+- Los identificadores son enteros `SERIAL`; los `TIMESTAMP` viajan como cadenas
+  ISO 8601.
+- Los parámetros de query se validan y coercen: `page=2` llega al controlador
+  como número `2`. Un parámetro vacío (`?page=`) equivale a no enviarlo.
+- Los campos de body desconocidos se descartan (no se reenvían a la base).
+- La forma de error es:
 
-### Códigos de estado usados
+```json
+{
+  "error": "Datos inválidos",
+  "detalles": [
+    { "campo": "page", "mensaje": "page debe ser mayor o igual a 1" }
+  ]
+}
+```
 
-| Código | Significado en esta API |
+`detalles` solo aparece en errores de validación. `requestId` se incluye si un
+middleware de correlación previo define `req.id` o `req.requestId`; esta capa no
+lo genera.
+
+### Códigos de estado
+
+| Código | Uso |
 | --- | --- |
 | `200` | Operación correcta con cuerpo JSON. |
-| `201` | Recurso creado: registro de usuario o alta de libro. |
+| `201` | Recurso creado: registro o alta de libro. |
 | `302` | Redirección del flujo OAuth de Google. |
-| `400` | Datos obligatorios ausentes o inválidos en las validaciones del controlador. |
-| `401` | No hay sesión activa en una ruta protegida, o credenciales incorrectas. |
-| `403` | Hay sesión, pero falta el rol o la propiedad del recurso. |
-| `404` | El libro o usuario solicitado no existe (no siempre se comprueba; ver cada ruta). |
-| `409` | Conflicto de unicidad: email ya registrado. |
-| `500` | Error no controlado, incluido un fallo de PostgreSQL. |
+| `400` | Datos inválidos, id no numérico o acción no permitida (por ejemplo, borrar el propio usuario). |
+| `401` | Falta sesión o credenciales incorrectas. |
+| `403` | Hay sesión, pero el rol no alcanza (rutas de administración). |
+| `404` | El recurso no existe **o no pertenece al usuario**. |
+| `409` | Conflicto: email ya registrado. |
+| `500` | Error no controlado. En producción el mensaje se oculta. |
 | `503` | Google OAuth no configurado. |
 
-En desarrollo (`NODE_ENV !== 'production'`) el `500` devuelve el mensaje original del error; en producción devuelve `{ "error": "Error interno del servidor" }`. El manejador global está en `backend/app.js`.
+### Paginación
 
-### Resumen de rutas
+Los listados (`GET /api/books`, `GET /api/books/search`, `GET /api/users`)
+responden:
 
-| # | Método | Ruta | Autenticación | Archivo |
-| --- | --- | --- | --- | --- |
-| 1 | `GET` | `/api/health` | Pública | `backend/app.js` |
-| 2 | `POST` | `/api/auth/register` | Pública | `backend/routes/authRoutes.js` |
-| 3 | `POST` | `/api/auth/login` | Pública | `backend/routes/authRoutes.js` |
-| 4 | `POST` | `/api/auth/logout` | Pública (no exige sesión) | `backend/routes/authRoutes.js` |
-| 5 | `GET` | `/api/auth/me` | Sesión opcional; responde `401` sin ella | `backend/routes/authRoutes.js` |
-| 6 | `GET` | `/api/auth/google/status` | Pública | `backend/routes/authRoutes.js` |
-| 7 | `GET` | `/api/auth/google` | Pública | `backend/routes/authRoutes.js` |
-| 8 | `GET` | `/api/auth/google/callback` | Pública (retorno de Google) | `backend/routes/authRoutes.js` |
-| 9 | `GET` | `/api/books` | Sesión | `backend/routes/bookRoutes.js` |
-| 10 | `GET` | `/api/books/search` | Sesión | `backend/routes/bookRoutes.js` |
-| 11 | `GET` | `/api/books/stats` | Sesión | `backend/routes/bookRoutes.js` |
-| 12 | `GET` | `/api/books/:id` | Sesión + propiedad o admin | `backend/routes/bookRoutes.js` |
-| 13 | `POST` | `/api/books` | Sesión | `backend/routes/bookRoutes.js` |
-| 14 | `PUT` | `/api/books/:id` | Sesión + propiedad o admin | `backend/routes/bookRoutes.js` |
-| 15 | `DELETE` | `/api/books/:id` | Sesión + propiedad o admin | `backend/routes/bookRoutes.js` |
-| 16 | `GET` | `/api/users` | Admin | `backend/routes/userRoutes.js` |
-| 17 | `PUT` | `/api/users/:id/role` | Admin | `backend/routes/userRoutes.js` |
-| 18 | `DELETE` | `/api/users/:id` | Admin | `backend/routes/userRoutes.js` |
+```json
+{
+  "data": [ ... ],
+  "meta": {
+    "page": 1,
+    "limit": 20,
+    "total": 42,
+    "totalPages": 3
+  }
+}
+```
 
-`requireAuth` comprueba `req.session.user`; `requireAdmin` comprueba además `role === 'admin'` (`backend/middleware/auth.js`).
+Reglas:
+
+- `page` entero `>= 1`, por defecto `1`.
+- `limit` entero entre `1` y `100`, por defecto `20`.
+- `total` es la cantidad de filas que cumplen los filtros (no la de la página).
+- `totalPages` es `ceil(total / limit)`; si no hay filas es `0`.
+- Una página posterior a la última devuelve `data: []` y el `meta` real.
+- Por compatibilidad transitoria, `GET /api/books` y `/api/books/search`
+  agregan `books` con la misma página, y `GET /api/users` agrega `users`.
+  Esos alias contienen **solo la página actual**. El frontend debe migrar a
+  `data` + `meta`.
+
+### Límites de validación
+
+| Operación | Campo | Regla |
+| --- | --- | --- |
+| Registro | `name` | texto de 2 a 120 caracteres (se recorta). |
+| Registro | `email` | formato de email, máximo 254; se guarda en minúsculas. |
+| Registro | `password` | 8 a 72 caracteres, al menos una letra y un número. |
+| Registro | `confirmPassword` | opcional; si viene, debe ser igual a `password`. |
+| Login | `email` | obligatorio y con formato válido. |
+| Login | `password` | obligatorio, no vacío. |
+| Perfil | `name` | 2 a 120 caracteres. |
+| Perfil | `avatar_url` | URL `http(s)` o cadena vacía; máximo 500. |
+| Libro | `title` | 1 a 300 caracteres (se recorta). |
+| Libro | `author` | 1 a 200 caracteres (se recorta). |
+| Libro | `genre` | uno del catálogo de la interfaz (ver abajo). |
+| Libro | `status` | `por_leer`, `leyendo`, `leido` o `abandonado`. |
+| Libro | `rating` | entero de 0 a 5; `0` significa sin calificar. |
+| Libro | `notes` | máximo 2000 caracteres. |
+| Libro | `cover_url` | URL `http(s)` o cadena vacía; máximo 500. |
+
+Catálogo de `genre`: `General`, `Ficción`, `No ficción`, `Fantasía`,
+`Ciencia ficción`, `Romance`, `Terror`, `Misterio`, `Historia`, `Biografía`,
+`Ciencia`, `Tecnología`, `Autoayuda`, `Poesía`, `Cómic`, `Otro`.
+
+En actualizaciones de libro todos los campos son opcionales, pero el body debe
+incluir al menos uno. Los campos no enviados conservan su valor.
+
+---
+
+## Resumen de rutas
+
+| # | Método | Ruta | Autenticación |
+| --- | --- | --- | --- |
+| 1 | `GET` | `/api/health` | Pública |
+| 2 | `POST` | `/api/auth/register` | Pública |
+| 3 | `POST` | `/api/auth/login` | Pública |
+| 4 | `POST` | `/api/auth/logout` | Pública |
+| 5 | `GET` | `/api/auth/me` | Sesión (401 sin ella) |
+| 6 | `PUT` | `/api/auth/profile` | Sesión |
+| 7 | `GET` | `/api/auth/google/status` | Pública |
+| 8 | `GET` | `/api/auth/google` | Pública |
+| 9 | `GET` | `/api/auth/google/callback` | Pública (retorno de Google) |
+| 10 | `GET` | `/api/books` | Sesión |
+| 11 | `GET` | `/api/books/search` | Sesión |
+| 12 | `GET` | `/api/books/stats` | Sesión |
+| 13 | `GET` | `/api/books/:id` | Sesión + propietario o admin |
+| 14 | `POST` | `/api/books` | Sesión |
+| 15 | `PUT` | `/api/books/:id` | Sesión + propietario o admin |
+| 16 | `DELETE` | `/api/books/:id` | Sesión + propietario o admin |
+| 17 | `GET` | `/api/users` | Admin |
+| 18 | `PUT` | `/api/users/:id/role` | Admin |
+| 19 | `DELETE` | `/api/users/:id` | Admin |
 
 ---
 
@@ -61,10 +137,7 @@ En desarrollo (`NODE_ENV !== 'production'`) el `500` devuelve el mensaje origina
 
 ### `GET /api/health`
 
-Comprueba que el proceso Express responde. **No consulta PostgreSQL**.
-
-- Autenticación: ninguna.
-- Parámetros: ninguno.
+Comprueba que Express responde. No consulta PostgreSQL.
 
 **200**
 
@@ -78,105 +151,63 @@ Comprueba que el proceso Express responde. **No consulta PostgreSQL**.
 
 ### `POST /api/auth/register`
 
-Crea un usuario con rol `user`, guarda el hash bcrypt de la contraseña, inicia sesión y devuelve el usuario sin la contraseña.
+Crea un usuario con rol `user`, guarda el hash bcrypt, inicia sesión y devuelve
+el usuario sin contraseña.
 
-- Autenticación: ninguna.
+**Body**
 
-| Campo | Tipo | Obligatorio | Reglas reales |
+| Campo | Tipo | Obligatorio | Regla |
 | --- | --- | --- | --- |
-| `name` | string | Sí | Debe ser truthy; se guarda con `trim()`. Columna `VARCHAR(100)`. Un texto de solo espacios pasa la comprobación inicial y se guarda vacío. |
-| `email` | string | Sí | Debe cumplir `/^[^\s@]+@[^\s@]+\.[^\s@]+$/`; se normaliza a minúsculas al buscar y se guarda en minúsculas y sin espacios. Columna `VARCHAR(150) UNIQUE`. |
-| `password` | string | Sí | Mínimo 6 caracteres. No hay máximo en la aplicación; bcrypt solo considera los primeros 72 bytes. Columna `VARCHAR(255)` para el hash. |
-| `confirmPassword` | string | No | Si se envía, debe coincidir exactamente con `password`. |
+| `name` | string | Sí | 2 a 120 caracteres. |
+| `email` | string | Sí | Email válido, máximo 254. |
+| `password` | string | Sí | 8 a 72, con letra y número. |
+| `confirmPassword` | string | No | Debe coincidir con `password`. |
 
 **201**
 
 ```json
 {
   "message": "Usuario registrado exitosamente",
-  "user": {
-    "id": 2,
-    "name": "Ana Lectora",
-    "email": "ana@example.com",
-    "role": "user"
-  }
+  "user": { "id": 2, "name": "Ana Lectora", "email": "ana@example.com", "role": "user" }
 }
 ```
 
-La respuesta establece la cookie de sesión `connect.sid`.
+**Errores**
 
-**400** — faltan campos, email inválido, contraseña corta o confirmación distinta:
+- `400` con `error: "Datos inválidos"` y `detalles` si falla alguna regla.
+- `409` con `error: "Ese correo ya está registrado"` si el email existe.
 
-```json
-{ "error": "Nombre, correo y contraseña son obligatorios" }
-```
-
-```json
-{ "error": "El correo no tiene un formato válido" }
-```
-
-```json
-{ "error": "La contraseña debe tener al menos 6 caracteres" }
-```
-
-```json
-{ "error": "Las contraseñas no coinciden" }
-```
-
-**409** — el email ya existe:
-
-```json
-{ "error": "Ese correo ya está registrado" }
-```
-
-**500** — fallo de base de datos, por ejemplo un email de más de 150 caracteres o una carrera entre la comprobación y el `INSERT`.
+---
 
 ### `POST /api/auth/login`
 
-Verifica email y contraseña, crea `req.session.user` y devuelve el usuario.
+**Body**
 
-- Autenticación: ninguna.
-
-| Campo | Tipo | Obligatorio | Reglas reales |
-| --- | --- | --- | --- |
-| `email` | string | Sí | Se pasa a minúsculas; no se valida el formato en esta ruta. |
-| `password` | string | Sí | Se compara con `bcrypt.compare`. |
+| Campo | Tipo | Obligatorio |
+| --- | --- | --- |
+| `email` | string | Sí |
+| `password` | string | Sí |
 
 **200**
 
 ```json
 {
   "message": "Sesión iniciada",
-  "user": {
-    "id": 2,
-    "name": "Ana Lectora",
-    "email": "ana@example.com",
-    "role": "user"
-  }
+  "user": { "id": 2, "name": "Ana Lectora", "email": "ana@example.com", "role": "user" }
 }
 ```
 
-La respuesta establece la cookie de sesión `connect.sid`.
+**Errores**
 
-**400** — falta email o contraseña:
+- `400` si falta un campo o el email no tiene formato válido.
+- `401` con `error: "Correo o contraseña incorrectos"` (mismo mensaje para
+  correo inexistente y contraseña incorrecta).
 
-```json
-{ "error": "Correo y contraseña son obligatorios" }
-```
-
-**401** — usuario inexistente o contraseña incorrecta. El mensaje es el mismo en ambos casos para no revelar qué falló:
-
-```json
-{ "error": "Correo o contraseña incorrectos" }
-```
-
-**500** — error de PostgreSQL. No hay límite de intentos ni bloqueo de cuenta.
+---
 
 ### `POST /api/auth/logout`
 
-Destruye la sesión y borra la cookie `connect.sid`. No exige haber iniciado sesión.
-
-- Autenticación: ninguna.
+Destruye la sesión y limpia la cookie `connect.sid`.
 
 **200**
 
@@ -184,229 +215,157 @@ Destruye la sesión y borra la cookie `connect.sid`. No exige haber iniciado ses
 { "message": "Sesión cerrada" }
 ```
 
-**500** — solo si falla `req.session.destroy`:
-
-```json
-{ "error": "Error al cerrar sesión" }
-```
+---
 
 ### `GET /api/auth/me`
 
-Devuelve el usuario guardado en la sesión. No consulta PostgreSQL; si el rol cambió después del login, devuelve el rol de la sesión.
+Devuelve el usuario guardado en la sesión.
 
-- Autenticación: ninguna en el router; el controlador responde `401` si no hay `req.session.user`.
+**200**
+
+```json
+{ "user": { "id": 2, "name": "Ana Lectora", "email": "ana@example.com", "role": "user" } }
+```
+
+**401** si no hay sesión activa.
+
+---
+
+### `PUT /api/auth/profile`
+
+Actualiza el perfil del usuario autenticado. Es la única operación que acepta
+estos campos; `role` y `email` no se pueden cambiar desde aquí.
+
+**Body** (al menos un campo)
+
+| Campo | Tipo | Regla |
+| --- | --- | --- |
+| `name` | string | 2 a 120 caracteres. |
+| `avatar_url` | string | URL `http(s)` o vacía, máximo 500. |
 
 **200**
 
 ```json
 {
+  "message": "Perfil actualizado",
   "user": {
     "id": 2,
-    "name": "Ana Lectora",
+    "name": "Ana Actualizada",
     "email": "ana@example.com",
-    "role": "user"
+    "role": "user",
+    "avatar_url": ""
   }
 }
 ```
 
-**401**
+La sesión se refresca con el nuevo nombre. **Errores:** `400` por validación,
+`401` sin sesión.
 
-```json
-{ "error": "No hay sesión activa" }
-```
+---
 
-### `GET /api/auth/google/status`
+### Google OAuth
 
-Indica si el flujo de Google está configurado. No consulta PostgreSQL.
-
-- Autenticación: ninguna.
-
-**200**
-
-```json
-{ "configured": true }
-```
-
-`configured` es `true` solo si existen `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
-
-### `GET /api/auth/google`
-
-Inicia el flujo OAuth 2.0. Si faltan credenciales, no redirige: responde `503`.
-
-- Autenticación: ninguna.
-- Query: no usa parámetros propios. Passport envía `scope=profile email` y `prompt=select_account`.
-
-**302** — redirección a `accounts.google.com` para autenticar.
-
-**503**
-
-```json
-{
-  "error": "Google Login no está configurado. Agrega GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET al archivo .env"
-}
-```
-
-### `GET /api/auth/google/callback`
-
-Retorno de Google. Passport busca el usuario por email; si no existe, lo crea con rol `user`, `avatar_url` de Google y la contraseña centinela `GOOGLE_AUTH_NO_PASSWORD`. Después copia el usuario a `req.session.user`.
-
-- Autenticación: ninguna en el router; la valida Passport con el código de Google.
-
-**302** — éxito: redirige a `/dashboard.html` y establece la cookie de sesión.
-
-**302** — fallo de autenticación: redirige a `/login.html?error=google`.
-
-No devuelve JSON en el camino normal. Un error interno de la estrategia o de la base llega al manejador global y produce `500`.
+- `GET /api/auth/google/status` → `{ "configured": true|false }`.
+- `GET /api/auth/google` inicia el flujo; `503` si faltan credenciales.
+- `GET /api/auth/google/callback` completa el flujo y redirige a
+  `/dashboard.html` (o a `/login.html?error=google` si falla).
 
 ---
 
 ## 3. Libros
 
-Todas las rutas de libros requieren `requireAuth`. La forma del libro es:
-
-```json
-{
-  "id": 7,
-  "user_id": 2,
-  "title": "El nombre de la rosa",
-  "author": "Umberto Eco",
-  "genre": "Novela",
-  "status": "leyendo",
-  "rating": 4,
-  "notes": "Segunda lectura.",
-  "cover_url": "",
-  "created_at": "2026-01-10T18:20:00.000Z",
-  "updated_at": "2026-01-12T09:05:00.000Z"
-}
-```
-
-Valores válidos de `status`: `por_leer`, `leyendo`, `leido`, `abandonado`. `rating`: entero de 0 a 5, o `null`. La columna `rating` permite `NULL`, aunque la creación usa `0` cuando no se envía.
-
 ### `GET /api/books`
 
-Lista los libros del usuario de la sesión, ordenados por `updated_at` descendente.
+Listado paginado del usuario autenticado. Un administrador puede pedir todos
+los libros con `?all=true` (compatibilidad con el panel anterior).
 
-- Autenticación: sesión (`requireAuth`).
-- Query `all`: si vale exactamente `"true"` y el usuario es `admin`, devuelve todos los libros con `owner_name`. Para un usuario normal el parámetro se ignora.
+**Query**
 
-**200** — usuario normal, o administrador sin `all=true`:
+| Parámetro | Tipo | Por defecto | Regla |
+| --- | --- | --- | --- |
+| `page` | entero | `1` | `>= 1`. |
+| `limit` | entero | `20` | entre `1` y `100`. |
+| `q` | string | — | máximo 100; busca en título y autor sin distinguir mayúsculas. |
+| `status` | enum | — | `por_leer`, `leyendo`, `leido`, `abandonado`. |
+| `sort` | enum | `updated_at` | `updated_at`, `title`, `author`, `rating`. |
+| `order` | enum | `desc` | `asc`, `desc`. |
+| `all` | `true`/`false` | — | Solo admin. `true` devuelve la lista completa sin paginar. |
 
-```json
-{
-  "books": [
-    {
-      "id": 7,
-      "user_id": 2,
-      "title": "El nombre de la rosa",
-      "author": "Umberto Eco",
-      "genre": "Novela",
-      "status": "leyendo",
-      "rating": 4,
-      "notes": "Segunda lectura.",
-      "cover_url": "",
-      "created_at": "2026-01-10T18:20:00.000Z",
-      "updated_at": "2026-01-12T09:05:00.000Z"
-    }
-  ]
-}
-```
-
-**200** — administrador con `?all=true`: cada elemento agrega `owner_name` y el `SELECT` hace `JOIN` con `users`:
-
-```json
-{
-  "books": [
-    {
-      "id": 7,
-      "user_id": 2,
-      "title": "El nombre de la rosa",
-      "author": "Umberto Eco",
-      "genre": "Novela",
-      "status": "leyendo",
-      "rating": 4,
-      "notes": "Segunda lectura.",
-      "cover_url": "",
-      "created_at": "2026-01-10T18:20:00.000Z",
-      "updated_at": "2026-01-12T09:05:00.000Z",
-      "owner_name": "Ana Lectora"
-    }
-  ]
-}
-```
-
-No hay paginación: devuelve todas las filas que correspondan.
-
-**401**
-
-```json
-{ "error": "Debes iniciar sesión para acceder" }
-```
-
-### `GET /api/books/search`
-
-Busca en los libros del usuario de la sesión por título o autor, sin distinguir mayúsculas. No busca en toda la base, ni siquiera para un administrador.
-
-- Autenticación: sesión.
-- Query `q`: texto de búsqueda. Si falta, está vacío o son solo espacios, responde `{ "books": [] }` sin consultar PostgreSQL.
+La búsqueda escapa `%`, `_` y `\`, por lo que `q` se interpreta literalmente.
+El orden se resuelve con una lista blanca de columnas; un `sort` desconocido
+responde `400`.
 
 **200**
 
 ```json
 {
-  "books": [
+  "data": [
     {
       "id": 7,
       "user_id": 2,
-      "title": "El nombre de la rosa",
-      "author": "Umberto Eco",
-      "genre": "Novela",
+      "title": "Cien años de soledad",
+      "author": "Gabriel García Márquez",
+      "genre": "Ficción",
       "status": "leyendo",
       "rating": 4,
-      "notes": "Segunda lectura.",
+      "notes": "",
       "cover_url": "",
-      "created_at": "2026-01-10T18:20:00.000Z",
-      "updated_at": "2026-01-12T09:05:00.000Z"
+      "created_at": "2026-01-15T12:00:00.000Z",
+      "updated_at": "2026-01-15T12:00:00.000Z",
+      "owner_name": "Ana Lectora"
     }
-  ]
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 },
+  "books": [ ... misma página, alias de compatibilidad ... ]
 }
 ```
 
-La consulta usa `LOWER(title) LIKE $2 OR LOWER(author) LIKE $2` con `%q%`. Los caracteres `%` y `_` del texto no se escapan: se comportan como comodines de `LIKE`.
+**Errores:** `400` por query inválida, `401` sin sesión.
 
-**401** — sin sesión.
+---
+
+### `GET /api/books/search`
+
+Búsqueda paginada por título o autor. Es el mismo listado de `GET /api/books`
+con `q`; acepta `page`, `limit`, `status`, `sort` y `order`.
+
+Si `q` falta o queda vacío, responde una lista vacía con `meta.total = 0`
+(comportamiento previo).
+
+**200** — misma forma que `GET /api/books`. **Errores:** `400` por query
+inválida, `401` sin sesión.
+
+---
 
 ### `GET /api/books/stats`
 
-Estadísticas del usuario de la sesión. Ejecuta cinco consultas secuenciales (`COUNT` de total, leídos, leyendo y por leer, y `AVG` de rating).
-
-- Autenticación: sesión.
+Resumen del usuario autenticado, calculado en una sola consulta.
 
 **200**
 
 ```json
 {
   "stats": {
-    "total": 4,
-    "leidos": 2,
-    "leyendo": 1,
-    "por_leer": 1,
-    "promedio_rating": "4.5"
+    "total": 30,
+    "leidos": 10,
+    "leyendo": 5,
+    "por_leer": 12,
+    "abandonados": 3,
+    "promedio_rating": "4.2"
   }
 }
 ```
 
-- `total`, `leidos`, `leyendo` y `por_leer` son enteros.
-- `promedio_rating` es una **cadena** con un decimal, producida por `toFixed(1)`; vale `"0.0"` si no hay libros con `rating > 0`.
-- El estado `abandonado` no tiene contador propio: suma al total, pero no a `leidos`, `leyendo` ni `por_leer`.
+`abandonados` es aditivo. `promedio_rating` es un string con un decimal, como
+en la versión anterior. **Errores:** `401` sin sesión.
 
-**401** — sin sesión.
+---
 
 ### `GET /api/books/:id`
 
-Devuelve un libro. Un administrador puede leer cualquier libro; un usuario normal solo el propio.
-
-- Autenticación: sesión + propiedad.
-- Parámetro `id`: entero. No se valida antes de consultar.
+Devuelve un libro si pertenece al usuario o si quien consulta es administrador.
+Si no existe **o es de otro usuario**, responde `404` para no filtrar su
+existencia.
 
 **200**
 
@@ -415,150 +374,81 @@ Devuelve un libro. Un administrador puede leer cualquier libro; un usuario norma
   "book": {
     "id": 7,
     "user_id": 2,
-    "title": "El nombre de la rosa",
-    "author": "Umberto Eco",
-    "genre": "Novela",
+    "title": "Cien años de soledad",
+    "author": "Gabriel García Márquez",
+    "genre": "Ficción",
     "status": "leyendo",
     "rating": 4,
-    "notes": "Segunda lectura.",
+    "notes": "",
     "cover_url": "",
-    "created_at": "2026-01-10T18:20:00.000Z",
-    "updated_at": "2026-01-12T09:05:00.000Z"
+    "created_at": "2026-01-15T12:00:00.000Z",
+    "updated_at": "2026-01-15T12:00:00.000Z",
+    "owner_name": "Ana Lectora"
   }
 }
 ```
 
-**401** — sin sesión.
+**Errores:** `400` si `id` no es un entero positivo, `401` sin sesión, `404` si
+no existe o no es propio.
 
-**403** — el libro pertenece a otro usuario y el solicitante no es administrador:
-
-```json
-{ "error": "No tienes acceso a este libro" }
-```
-
-**404**
-
-```json
-{ "error": "Libro no encontrado" }
-```
-
-**500** — `id` no numérico: PostgreSQL rechaza el parámetro y el manejador global responde `500` en lugar de `400`.
+---
 
 ### `POST /api/books`
 
-Crea un libro para el usuario de la sesión. El `user_id` del cuerpo se ignora: siempre se usa `req.session.user.id`.
+Crea un libro para el usuario de la sesión. `user_id` se toma siempre de la
+sesión; si el body lo incluye, se descarta.
 
-- Autenticación: sesión.
+**Body**
 
-| Campo | Tipo | Obligatorio | Valor por defecto | Límite real |
-| --- | --- | --- | --- | --- |
-| `title` | string | Sí | — | Se recorta con `trim`; no puede quedar vacío. `VARCHAR(255)`. |
-| `author` | string | Sí | — | Se recorta con `trim`; no puede quedar vacío. `VARCHAR(255)`. |
-| `genre` | string | No | `"General"` | `VARCHAR(100)`. |
-| `status` | string | No | `"por_leer"` | Uno de `por_leer`, `leyendo`, `leido`, `abandonado`; otro valor viola el `CHECK` y produce `500`. |
-| `rating` | integer | No | `0` | 0 a 5; fuera de rango produce `500`. Un `null` se convierte en `0` por el `||` del servicio. |
-| `notes` | string | No | `""` | `TEXT`; sin límite práctico en la aplicación. |
-| `cover_url` | string | No | `""` | `VARCHAR(500)`; una URL más larga produce `500`. |
+| Campo | Tipo | Obligatorio | Regla |
+| --- | --- | --- | --- |
+| `title` | string | Sí | 1 a 300. |
+| `author` | string | Sí | 1 a 200. |
+| `genre` | string | No | Catálogo; por defecto `General`. |
+| `status` | string | No | Por defecto `por_leer`. |
+| `rating` | entero | No | 0 a 5; por defecto `0`. |
+| `notes` | string | No | Máximo 2000; por defecto `""`. |
+| `cover_url` | string | No | URL `http(s)` o vacía. |
 
 **201**
 
 ```json
 {
   "message": "Libro agregado",
-  "book": {
-    "id": 8,
-    "user_id": 2,
-    "title": "Pedro Páramo",
-    "author": "Juan Rulfo",
-    "genre": "Novela",
-    "status": "por_leer",
-    "rating": 0,
-    "notes": "",
-    "cover_url": "",
-    "created_at": "2026-01-15T12:00:00.000Z",
-    "updated_at": "2026-01-15T12:00:00.000Z"
-  }
+  "book": { "id": 8, "user_id": 2, "title": "Rayuela", "author": "Julio Cortázar", "...": "..." }
 }
 ```
 
-**400** — título o autor ausente o vacío:
+**Errores:** `400` por validación, `401` sin sesión.
 
-```json
-{ "error": "El título es obligatorio" }
-```
-
-```json
-{ "error": "El autor es obligatorio" }
-```
-
-**401** — sin sesión.
-
-**500** — status o rating inválidos, texto más largo que la columna o fallo de conexión.
+---
 
 ### `PUT /api/books/:id`
 
-Actualiza un libro existente. La actualización es parcial en la práctica: los campos ausentes conservan el valor actual.
+Actualización parcial. Solo cambia los campos enviados y actualiza
+`updated_at`. Requiere ser propietario o admin; si el libro no existe o no es
+propio, responde `404`.
 
-- Autenticación: sesión + propiedad (o administrador).
-- Parámetro `id`: entero.
-
-| Campo | Tipo | Comportamiento si falta o es `null` |
-| --- | --- | --- |
-| `title` | string | Conserva el actual. Un título vacío o de solo espacios también conserva el actual; no se puede dejar vacío por esta ruta. |
-| `author` | string | Igual que `title`. |
-| `genre` | string | Conserva el actual si falta o es vacío. |
-| `status` | string | Conserva el actual si falta o es vacío; si se envía un valor inválido, PostgreSQL rechaza y responde `500`. |
-| `rating` | integer | Conserva el actual si falta; `null` sí se escribe como `NULL`; fuera de 0–5 produce `500`. |
-| `notes` | string | Conserva el actual si falta; `null` se escribe como `NULL`. |
-| `cover_url` | string | Conserva el actual si falta; `null` se escribe como `NULL`. |
-
-`updated_at` se actualiza a `CURRENT_TIMESTAMP` en cada `PUT` exitoso.
+**Body:** cualquier subconjunto de los campos de `POST /api/books`; al menos uno.
 
 **200**
 
 ```json
 {
   "message": "Libro actualizado",
-  "book": {
-    "id": 7,
-    "user_id": 2,
-    "title": "El nombre de la rosa",
-    "author": "Umberto Eco",
-    "genre": "Novela",
-    "status": "leido",
-    "rating": 5,
-    "notes": "Terminado.",
-    "cover_url": "",
-    "created_at": "2026-01-10T18:20:00.000Z",
-    "updated_at": "2026-01-20T10:30:00.000Z"
-  }
+  "book": { "id": 8, "title": "Rayuela", "rating": 5, "...": "..." }
 }
 ```
 
-**400** — esta ruta no tiene validaciones propias de campos obligatorios.
+**Errores:** `400` por validación o body vacío, `401` sin sesión, `404` si no
+existe o no es propio.
 
-**401** — sin sesión.
-
-**403**
-
-```json
-{ "error": "No tienes permiso para editar este libro" }
-```
-
-**404**
-
-```json
-{ "error": "Libro no encontrado" }
-```
-
-**500** — `id` no numérico o restricción de PostgreSQL.
+---
 
 ### `DELETE /api/books/:id`
 
-Elimina un libro. Un administrador puede eliminar el de cualquier usuario.
-
-- Autenticación: sesión + propiedad (o administrador).
-- Parámetro `id`: entero.
+Elimina el libro del usuario o cualquiera si es admin. Si no existe o no es
+propio, responde `404`.
 
 **200**
 
@@ -566,108 +456,78 @@ Elimina un libro. Un administrador puede eliminar el de cualquier usuario.
 { "message": "Libro eliminado" }
 ```
 
-**401** — sin sesión.
-
-**403**
-
-```json
-{ "error": "No tienes permiso para eliminar este libro" }
-```
-
-**404**
-
-```json
-{ "error": "Libro no encontrado" }
-```
-
-**500** — `id` no numérico.
+**Errores:** `400` si `id` no es válido, `401` sin sesión, `404` si no existe o
+no es propio.
 
 ---
 
-## 4. Usuarios
+## 4. Administración de usuarios
 
-Todas las rutas requieren `requireAdmin`: sesión con `role === 'admin'`. Sin sesión devuelven `401`; con sesión de rol distinto, `403`.
+Todas las rutas requieren rol `admin`: `401` sin sesión y `403` con rol
+insuficiente.
 
 ### `GET /api/users`
 
-Lista todos los usuarios, ordenados por `created_at` descendente. No incluye `password` ni `avatar_url`.
+**Query**
 
-- Autenticación: administrador.
+| Parámetro | Tipo | Por defecto | Regla |
+| --- | --- | --- | --- |
+| `page` | entero | `1` | `>= 1`. |
+| `limit` | entero | `20` | entre `1` y `100`. |
+| `q` | string | — | máximo 100; busca en nombre y email. |
+| `role` | enum | — | `user`, `admin`, `visitante`. |
 
 **200**
 
 ```json
 {
-  "users": [
+  "data": [
     {
       "id": 1,
       "name": "Administrador",
       "email": "admin@example.com",
       "role": "admin",
-      "created_at": "2026-01-01T10:00:00.000Z"
+      "avatar_url": "",
+      "created_at": "2026-01-15T12:00:00.000Z"
     }
-  ]
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 3, "totalPages": 1 },
+  "users": [ ... misma página, alias de compatibilidad ... ]
 }
 ```
 
-**401**
+**Errores:** `400` por query inválida, `401` sin sesión, `403` sin rol admin.
 
-```json
-{ "error": "Debes iniciar sesión" }
-```
-
-**403**
-
-```json
-{ "error": "Acceso solo para administradores" }
-```
+---
 
 ### `PUT /api/users/:id/role`
 
-Cambia el rol de un usuario.
+**Body**
 
-- Autenticación: administrador.
-- Parámetro `id`: entero.
-- Cuerpo `role`: obligatorio, uno de `"user"`, `"admin"` o `"visitante"`.
+```json
+{ "role": "admin" }
+```
+
+Valores permitidos: `user`, `admin`, `visitante`.
 
 **200**
 
 ```json
 {
   "message": "Rol actualizado",
-  "user": {
-    "id": 2,
-    "name": "Ana Lectora",
-    "email": "ana@example.com",
-    "role": "visitante"
-  }
+  "user": { "id": 3, "name": "Ana", "email": "ana@example.com", "role": "admin" }
 }
 ```
 
-**400** — rol ausente o inválido:
+**Errores:** `400` por id o rol inválido, `401`, `403`, `404` si el usuario no
+existe.
 
-```json
-{ "error": "Rol invalido. Use \"user\", \"admin\" o \"visitante\"" }
-```
-
-**401** / **403** — no hay sesión / no es administrador.
-
-**404**
-
-```json
-{ "error": "Usuario no encontrado" }
-```
-
-**500** — `id` no numérico.
-
-Un administrador puede cambiar su propio rol por esta ruta; el frontend oculta el control para la propia cuenta (`frontend/js/admin.js`), pero la API no lo impide. El usuario afectado conserva el rol anterior en su sesión hasta volver a iniciar sesión.
+---
 
 ### `DELETE /api/users/:id`
 
-Elimina un usuario y, por la clave foránea `ON DELETE CASCADE`, todos sus libros.
-
-- Autenticación: administrador.
-- Parámetro `id`: entero.
+Elimina un usuario; sus libros se eliminan en cascada. Un admin no puede
+eliminarse a sí mismo.
 
 **200**
 
@@ -675,28 +535,26 @@ Elimina un usuario y, por la clave foránea `ON DELETE CASCADE`, todos sus libro
 { "message": "Usuario eliminado" }
 ```
 
-**400** — intento de eliminar la propia cuenta:
-
-```json
-{ "error": "No puedes eliminar tu propio usuario" }
-```
-
-**401** / **403** — no hay sesión / no es administrador.
-
-**500** — `id` no numérico.
-
-**No devuelve `404`**: si el `id` es un entero válido pero el usuario no existe, la respuesta sigue siendo `200` con `{ "message": "Usuario eliminado" }`. La consulta `DELETE` no comprueba filas afectadas (`backend/controllers/userController.js`).
+**Errores:** `400` si intenta borrarse a sí mismo o el id es inválido, `401`,
+`403`, `404` si el usuario no existe.
 
 ---
 
-## Verificación de cobertura
+## 5. Cambios de contrato para el frontend
 
-| Router | Rutas |
-| --- | --- |
-| `backend/app.js` | 1 (`GET /api/health`) |
-| `backend/routes/authRoutes.js` | 7 (`register`, `login`, `logout`, `me`, `google/status`, `google`, `google/callback`) |
-| `backend/routes/bookRoutes.js` | 7 (`GET /`, `GET /search`, `GET /stats`, `GET /:id`, `POST /`, `PUT /:id`, `DELETE /:id`) |
-| `backend/routes/userRoutes.js` | 3 (`GET /`, `PUT /:id/role`, `DELETE /:id`) |
-| **Total** | **18** |
-
-Para la vista de capas y el detalle del flujo interno, ver [ARCHITECTURE.md](ARCHITECTURE.md). Las decisiones de autenticación y sesión están en los ADR [0003](adr/0003-autenticacion-por-sesion.md) y [0005](adr/0005-sesiones-y-cookies.md).
+1. **Listados paginados.** `GET /api/books` y `GET /api/books/search` ahora
+   devuelven `{ data, meta }`; `GET /api/users` también. Los alias `books` y
+   `users` se mantienen temporalmente con la página actual, pero no deben
+   usarse para calcular totales: el total autoritativo está en `meta.total`.
+2. **IDOR cerrado.** Leer, editar o borrar el libro de otro usuario ahora
+   responde `404` (antes `403`). Para el cliente significa "no existe" en todos
+   los casos.
+3. **Registro más estricto.** `password` exige mínimo 8, una letra y un número;
+   `name` exige mínimo 2. Los errores llegan con `detalles` por campo.
+4. **Género controlado.** `genre` debe pertenecer al catálogo de la interfaz.
+5. **Errores homogéneos.** Los errores esperados siempre tienen `error`; los de
+   validación agregan `detalles: [{ campo, mensaje }]`.
+6. **Nuevo perfil.** `PUT /api/auth/profile` permite cambiar `name` y
+   `avatar_url`.
+7. **Estadísticas.** `GET /api/books/stats` conserva las claves anteriores y
+   agrega `abandonados`.

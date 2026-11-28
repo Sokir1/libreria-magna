@@ -1,90 +1,94 @@
 // ============================================================
 // controllers/authController.js
-// Controlador de autenticación: registro, login, logout, sesión
+// Registro, login, logout, sesión y perfil.
+// La entrada ya llega validada y normalizada por middleware/validate.
 // ============================================================
 const authService = require('../services/authService');
+const {
+  responderError,
+  esViolacionDeUnicidad,
+  esDatoDemasiadoLargo,
+} = require('./helpers');
 
-function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+function usuarioDeSesion(user) {
+  return { id: user.id, name: user.name, email: user.email, role: user.role };
 }
 
 // POST /api/auth/register
-async function register(req, res, next) {
-  try {
-    const { name, email, password, confirmPassword } = req.body;
+async function register(req, res) {
+  const { name, email, password } = req.body;
+  const correo = email.toLowerCase();
 
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'Nombre, correo y contraseña son obligatorios' });
-    }
-    if (!isValidEmail(email)) {
-      return res.status(400).json({ error: 'El correo no tiene un formato válido' });
-    }
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
-    }
-    if (confirmPassword !== undefined && password !== confirmPassword) {
-      return res.status(400).json({ error: 'Las contraseñas no coinciden' });
-    }
-
-    const existing = await authService.findUserByEmail(email.toLowerCase());
-    if (existing) {
-      return res.status(409).json({ error: 'Ese correo ya está registrado' });
-    }
-
-    const user = await authService.createUser({
-      name: name.trim(),
-      email: email.toLowerCase().trim(),
-      password,
-    });
-
-    req.session.user = { id: user.id, name: user.name, email: user.email, role: user.role };
-    res.status(201).json({ message: 'Usuario registrado exitosamente', user: req.session.user });
-  } catch (err) {
-    next(err);
+  if (await authService.findUserByEmail(correo)) {
+    return responderError(req, res, 409, 'Ese correo ya está registrado');
   }
+
+  let user;
+  try {
+    user = await authService.createUser({ name, email: correo, password });
+  } catch (error) {
+    // Carrera entre la comprobación anterior y el INSERT: la restricción
+    // UNIQUE de PostgreSQL sigue garantizando el 409.
+    if (esViolacionDeUnicidad(error)) {
+      return responderError(req, res, 409, 'Ese correo ya está registrado');
+    }
+    if (esDatoDemasiadoLargo(error)) {
+      return responderError(req, res, 400, 'Alguno de los datos supera el largo permitido');
+    }
+    throw error;
+  }
+
+  req.session.user = usuarioDeSesion(user);
+  return res.status(201).json({
+    message: 'Usuario registrado exitosamente',
+    user: req.session.user,
+  });
 }
 
 // POST /api/auth/login
-async function login(req, res, next) {
-  try {
-    const { email, password } = req.body;
+async function login(req, res) {
+  const { email, password } = req.body;
+  const user = await authService.findUserByEmail(email.toLowerCase());
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Correo y contraseña son obligatorios' });
-    }
-
-    const user = await authService.findUserByEmail(email.toLowerCase());
-    if (!user) {
-      return res.status(401).json({ error: 'Correo o contraseña incorrectos' });
-    }
-
-    const valid = await authService.validatePassword(password, user.password);
-    if (!valid) {
-      return res.status(401).json({ error: 'Correo o contraseña incorrectos' });
-    }
-
-    req.session.user = { id: user.id, name: user.name, email: user.email, role: user.role };
-    res.json({ message: 'Sesión iniciada', user: req.session.user });
-  } catch (err) {
-    next(err);
+  // Mismo mensaje para correo inexistente y contraseña incorrecta.
+  if (!user || !(await authService.validatePassword(password, user.password))) {
+    return responderError(req, res, 401, 'Correo o contraseña incorrectos');
   }
+
+  req.session.user = usuarioDeSesion(user);
+  return res.json({ message: 'Sesión iniciada', user: req.session.user });
 }
 
 // POST /api/auth/logout
 function logout(req, res) {
-  req.session.destroy(err => {
-    if (err) return res.status(500).json({ error: 'Error al cerrar sesión' });
+  req.session.destroy((error) => {
+    if (error) return responderError(req, res, 500, 'Error al cerrar sesión');
     res.clearCookie('connect.sid');
-    res.json({ message: 'Sesión cerrada' });
+    return res.json({ message: 'Sesión cerrada' });
   });
 }
 
 // GET /api/auth/me
 function me(req, res) {
-  if (!req.session.user) {
-    return res.status(401).json({ error: 'No hay sesión activa' });
-  }
-  res.json({ user: req.session.user });
+  if (!req.session.user) return responderError(req, res, 401, 'No hay sesión activa');
+  return res.json({ user: req.session.user });
 }
 
-module.exports = { register, login, logout, me };
+// PUT /api/auth/profile
+async function updateProfile(req, res) {
+  let user;
+  try {
+    user = await authService.updateProfile(req.session.user.id, req.body);
+  } catch (error) {
+    if (esDatoDemasiadoLargo(error)) {
+      return responderError(req, res, 400, 'Alguno de los datos supera el largo permitido');
+    }
+    throw error;
+  }
+  if (!user) return responderError(req, res, 404, 'Usuario no encontrado');
+
+  req.session.user = usuarioDeSesion(user);
+  return res.json({ message: 'Perfil actualizado', user });
+}
+
+module.exports = { register, login, logout, me, updateProfile };
