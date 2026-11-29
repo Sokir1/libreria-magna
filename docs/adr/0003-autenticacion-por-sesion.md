@@ -1,5 +1,10 @@
 # 0003. Autenticación por sesión en cookie, con Passport solo para Google
 
+> **Nota de vigencia (2026-11-28):** la decisión de autenticar con sesión en
+> cookie y usar Passport solo para Google sigue vigente. El nombre actual de la
+> cookie es `lm.sid` y las sesiones se persisten en PostgreSQL; el detalle está
+> en [ARCHITECTURE.md](../ARCHITECTURE.md#6-autenticación-sesión-y-csrf).
+
 - Estado: Aceptado
 - Fecha: 2026-11-28
 - Decisores: mantenedor del proyecto

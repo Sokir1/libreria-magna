@@ -1,5 +1,11 @@
 # 0001. Express con frontend estático sin SPA
 
+> **Nota de vigencia (2026-11-28):** la decisión de mantener HTML, CSS y
+> JavaScript sin SPA ni bundler sigue vigente. El detalle de aquel momento cambió:
+> el frontend ya no usa Bootstrap ni CDNs, sino un sistema de diseño propio con
+> fuentes y recursos locales. El estado actual está en
+> [ARCHITECTURE.md](../ARCHITECTURE.md#7-frontend).
+
 - Estado: Aceptado
 - Fecha: 2026-11-28
 - Decisores: mantenedor del proyecto

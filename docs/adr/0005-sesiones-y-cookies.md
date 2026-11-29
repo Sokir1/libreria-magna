@@ -1,5 +1,11 @@
 # 0005. Configuración de sesiones y cookies; `MemoryStore` como deuda
 
+> **Nota de vigencia (2026-11-28):** este ADR registra el estado previo al
+> endurecimiento. La deuda de `MemoryStore` se resolvió: las sesiones se guardan
+> en PostgreSQL con `connect-pg-simple`, la cookie se llama `lm.sid` y el login
+> usa `req.session.user`. Los riesgos que siguen abiertos están en
+> [ARCHITECTURE.md](../ARCHITECTURE.md#8-deuda-técnica-conocida-y-hoja-de-ruta).
+
 - Estado: Aceptado con deuda
 - Fecha: 2026-11-28
 - Decisores: mantenedor del proyecto

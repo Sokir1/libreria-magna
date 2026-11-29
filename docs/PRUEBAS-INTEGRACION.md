@@ -54,8 +54,8 @@ Cada test se marca como omitido con el mensaje
 `npm test` sigue en verde y el runner informa `skipped` en lugar de `fail`:
 
 ```text
-ℹ tests 33
-ℹ pass 7
+ℹ tests 129
+ℹ pass 103
 ℹ fail 0
 ℹ skipped 26
 ```
@@ -167,23 +167,14 @@ argumento: `node --test test/integration` falla con `MODULE_NOT_FOUND` en Node
 22.23 y 24.15. El glob es el equivalente documentado por Node y funciona igual
 en Windows, Linux y en CI.
 
-## Hallazgos
-
-Los tests documentan el comportamiento actual; estos puntos quedaron
-marcados con `TODO(bug)` y se reportan sin corregir porque el código
-involucrado pertenece a otras tareas:
-
-| Hallazgo                                                                                                   | Ubicación                                              | Comportamiento actual                                                   |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
-| El borrado de un libro responde `200` con `{ message }`; la consigna de esta tarea pedía `204` sin cuerpo. | `controllers/bookController.js:123`, `docs/API.md:453` | Se testea `200` y el contrato documentado.                              |
-| Un `sort` inválido responde `400`; la consigna pedía caer al orden por defecto.                            | `schemas/books.js:94`, `docs/API.md:295`               | Se testea `400` (y que nunca sea `500` ni SQL inyectado).               |
-| `logout` limpia la cookie `connect.sid`, pero la sesión usa `lm.sid`.                                      | `controllers/authController.js:66`                     | La sesión se destruye igual; el navegador conserva una cookie obsoleta. |
-
-## Notas
+## Notas de mantenimiento
 
 - `node --test` descubre todo archivo `.js` bajo `test/`, incluidos
   `support/db.js` y `support/cliente.js`. No contienen tests y el runner los
   informa como archivos aprobados; no afectan el resultado.
-- Google OAuth no se prueba: depende de credenciales externas. Su estado
-  público (`/api/auth/google/status`) sí queda cubierto de forma indirecta por
-  las pruebas de rutas.
+- Google OAuth no se prueba de extremo a extremo: depende de credenciales
+  externas. Su estado público (`/api/auth/google/status`) sí queda cubierto de
+  forma indirecta por las pruebas de rutas.
+- Si cambia el contrato de una ruta (por ejemplo, un código de estado o la forma
+  de un listado), actualizá a la vez el test, [API.md](API.md) y
+  [openapi.yaml](openapi.yaml).

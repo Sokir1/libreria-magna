@@ -7,7 +7,7 @@ arranque con un listado de las variables que hay que corregir.
 ## 1. Requisitos
 
 - Node.js 22 o superior.
-- PostgreSQL 9.5 o superior para sesiones persistentes y datos de la aplicación.
+- PostgreSQL 14 o superior (probado en PostgreSQL 16) para datos y sesiones.
 - HTTPS en producción (a través de un proxy inverso o un terminador TLS).
 
 ```powershell
@@ -55,18 +55,19 @@ Notas:
 flowchart TD
     A[HTTP] --> B[helmet + compression + cookie-parser]
     B --> C[pino-http: req.log y X-Request-Id]
-    C --> D[Límite global 300/15 min]
-    D --> E[express.json + urlencoded 100 KB]
-    E --> F[express-session + Passport]
-    F --> G[GET /api/csrf-token]
-    G --> H[Guard CSRF en métodos mutantes]
-    H --> I[Estáticos con ETag y caché]
-    I --> J[Límites de login, registro y escritura]
-    J --> K[Rutas /api]
-    K --> L[404 JSON /api/*]
-    L --> M[Páginas HTML]
-    M --> N[404 JSON final]
-    N --> O[Manejador de errores central]
+    C --> D[Swagger UI y /api/docs.json]
+    D --> E[Límite global 300/15 min]
+    E --> F[express.json + urlencoded 100 KB]
+    F --> G[express-session + Passport]
+    G --> H[GET /api/csrf-token]
+    H --> I[Guard CSRF en métodos mutantes]
+    I --> J[Estáticos con ETag y caché]
+    J --> K[Límites de login, registro y escritura]
+    K --> L[Rutas /api]
+    L --> M[404 JSON /api/*]
+    M --> N[Páginas HTML]
+    N --> O[404 JSON final]
+    O --> P[Manejador de errores central]
 ```
 
 Las cabeceras de seguridad se aplican incluso a las respuestas de error y a los
@@ -149,11 +150,10 @@ cliente debe pedir un token nuevo con `GET /api/csrf-token` y reintentar una vez
 Un `403` puede deberse a una cookie vencida, a un cambio de `SESSION_SECRET` o a una
 petición hecha sin `credentials: 'include'`.
 
-> **Riesgo de integración:** el frontend actual todavía no llama a
-> `/api/csrf-token` ni envía `x-csrf-token`. Hasta que se actualice `frontend/js/main.js`
-> (`apiFetch`), las operaciones de escritura (`login`, `register`, `logout`, CRUD de
-> libros, cambios de rol) responderán `403` en desarrollo y producción. La suite no se
-> ve afectada porque corre en modo test.
+El frontend ya implementa este flujo en `frontend/js/api.js`: pide el token con
+`credentials: 'include'`, lo envía en cada petición mutante y reintenta una vez si
+el `403` indica un problema de CSRF. Swagger UI repite el patrón con su
+`requestInterceptor`. Cualquier cliente nuevo debe hacer lo mismo.
 
 ## 6. Límites de peticiones
 
@@ -229,23 +229,29 @@ monitoreo del servidor de base de datos. En Docker/Kubernetes usá
 mismo apagado ordenado. En Windows, el envío de señales desde otro proceso está
 limitado; en Linux/Docker `docker stop` envía `SIGTERM` y el flujo funciona normal.
 
-## 10. Riesgos conocidos y pendientes
+## 10. Limitaciones operativas conocidas
 
-- **CSP vs. CDNs (bloqueante para la UI actual):** las páginas cargan Bootstrap
-  (CSS y JS), Chart.js, jsPDF, `jspdf-autotable` y Google Fonts desde CDNs. La CSP
-  estricta (`script-src 'self'`, `style-src 'self' 'unsafe-inline'`,
-  `font-src 'self' data:`) bloquea esos recursos. Verificado en Edge: la página
-  responde 200, pero el navegador rechaza Bootstrap, Chart.js, jsPDF y las fuentes
-  externas; el CSS local mantiene parte del aspecto, aunque la navegación queda
-  desarmada y los gráficos, modales y exportación a PDF dejan de funcionar. Hay que
-  vendorizar esas dependencias en `frontend/` (o alinear la CSP con los CDNs) antes
-  de desplegar.
-- **Handlers inline:** `items.html` y `profile.html` usan `onclick`, y hay 14 atributos
-  `style` inline. `script-src-attr 'none'` bloquea los `onclick`; los estilos inline
-  sí están permitidos por `style-src 'unsafe-inline'`.
-- **Logout:** `authController.logout` limpia la cookie `connect.sid`, pero la cookie de
-  sesión ahora se llama `lm.sid`. La sesión se destruye en el servidor y el logout
-  funciona, pero conviene actualizar el `clearCookie` del controlador para dejar de
-  arrastrar una cookie vencida.
-- **Frontend y CSRF:** ver la nota de la sección 5; es el cambio de integración más
-  importante antes de desplegar.
+- **Rol cacheado en la sesión.** `requireAdmin` lee `req.session.user.role`. Si
+  cambiás el rol de una persona, el cambio no rige hasta que vuelva a iniciar
+  sesión. Para un cambio urgente, cerrá sus sesiones desde la base o pedile que
+  cierre sesión y vuelva a entrar.
+- **Sin regeneración del id de sesión.** El login no llama a
+  `req.session.regenerate()`; está registrado como deuda en
+  [ARCHITECTURE.md](ARCHITECTURE.md#8-deuda-técnica-conocida-y-hoja-de-ruta).
+- **CSP con orígenes heredados.** El frontend ya no carga Bootstrap, Chart.js,
+  jsPDF ni Google Fonts, pero la CSP de `backend/middleware/security.js` todavía
+  permite los CDN antiguos. No bloquea la UI; retirarlos es una mejora pendiente.
+- **Límites en memoria.** Los contadores de `express-rate-limit` viven en el
+  proceso. Con varias instancias, cada una aplica su propio cupo; para compartirlo
+  hace falta un almacén externo.
+- **Columnas más angostas que la API.** `users.name` es `VARCHAR(100)` y
+  `users.email` es `VARCHAR(150)`, mientras que zod acepta 120 y 254 caracteres.
+  Un valor válido para la API pero más largo responde `400` (SQLSTATE `22001`) en
+  lugar de guardarse. La corrección requiere una migración de esquema.
+- **Google OAuth.** Sin credenciales, el botón informa que no está configurado y
+  el acceso local sigue funcionando. Si una cuenta local ya existe con el mismo
+  email, el primer acceso con Google se vincula sin verificación adicional.
+- **Una sola instancia de aplicación.** Las sesiones sí se comparten a través de
+  PostgreSQL, pero los límites de peticiones y los logs por proceso no. Un
+  despliegue con varias réplicas necesita limitadores compartidos y agregación de
+  logs.
