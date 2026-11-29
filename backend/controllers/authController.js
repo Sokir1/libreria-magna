@@ -4,6 +4,7 @@
 // La entrada ya llega validada y normalizada por middleware/validate.
 // ============================================================
 const authService = require('../services/authService');
+const { config } = require('../config/env');
 const {
   responderError,
   esViolacionDeUnicidad,
@@ -63,7 +64,7 @@ async function login(req, res) {
 function logout(req, res) {
   req.session.destroy((error) => {
     if (error) return responderError(req, res, 500, 'Error al cerrar sesión');
-    res.clearCookie('connect.sid');
+    res.clearCookie(config.sessionCookieName);
     return res.json({ message: 'Sesión cerrada' });
   });
 }
