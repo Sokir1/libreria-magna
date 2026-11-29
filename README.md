@@ -6,6 +6,7 @@
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 [![CI](https://github.com/Sokir1/libreria-magna/actions/workflows/ci.yml/badge.svg)](https://github.com/Sokir1/libreria-magna/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Sokir1/libreria-magna/actions/workflows/codeql.yml/badge.svg)](https://github.com/Sokir1/libreria-magna/actions/workflows/codeql.yml)
+![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3c873a)
 
 Aplicación web para llevar una biblioteca personal: catálogo con portadas, estados de lectura, valoraciones y notas, panel de administración y acceso con Google. Backend **Express + PostgreSQL** con arquitectura en capas, y un frontend **sin frameworks ni build** (HTML, CSS y JavaScript) con tema claro/oscuro.
 
@@ -166,5 +167,11 @@ volver a sembrar solo lo demo. Detalle: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md)
   está implementada.
 - Las imágenes de arte clásico conservan su procedencia; revisá su licencia
   antes de un uso comercial.
+
+## Licencia
+
+Distribuido bajo licencia [MIT](LICENSE). Las imágenes de arte clásico son de
+dominio público y conservan su procedencia; los recursos de terceros mantienen
+sus propias licencias.
 
 Autor: [Sokir1](https://github.com/Sokir1).
