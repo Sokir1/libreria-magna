@@ -30,6 +30,8 @@ COPY --from=dependencias --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node backend/package.json ./package.json
 COPY --chown=node:node backend ./backend
 COPY --chown=node:node frontend ./frontend
+# docsRoutes.js resuelve la especificación con ../../docs/openapi.yaml.
+COPY --chown=node:node docs/openapi.yaml ./docs/openapi.yaml
 
 WORKDIR /app/backend
 USER node
