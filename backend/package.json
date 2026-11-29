@@ -10,6 +10,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "test": "node --test",
+    "test:integration": "node --test \"test/integration/*.test.js\"",
     "test:coverage": "c8 --reporter=text --reporter=lcov --reporter=text-summary node --test",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
