@@ -1,134 +1,256 @@
-// ============================================================
-// auth.js
-// Lógica de login.html y register.html
-// Manejo de login tradicional + Google OAuth
-// ============================================================
+/* ============================================================
+   auth.js — Inicio de sesión y registro
+   Validación en línea, mensajes accesibles y redirección segura.
+   ============================================================ */
+(function () {
+  'use strict';
 
-// ---------- AVISOS DE GOOGLE ----------
-// Si Google rechaza el login, el backend redirige a login.html?error=google
-const paramsLogin = new URLSearchParams(window.location.search);
-if (paramsLogin.get('error') === 'google') {
-  document.addEventListener('DOMContentLoaded', () => {
-    const errDiv = document.getElementById('google-error');
-    if (errDiv) {
-      errDiv.textContent = 'No se pudo iniciar sesion con Google. Intenta de nuevo o usa tu correo y contrasena.';
-      errDiv.classList.remove('d-none');
-    }
-  });
-}
+  const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const PAGINAS_PERMITIDAS = new Set([
+    'index.html',
+    'dashboard.html',
+    'items.html',
+    'create-item.html',
+    'edit-item.html',
+    'admin.html',
+    'profile.html',
+  ]);
 
-// Verificar si Google está configurado y mostrar/ocultar botón
-const btnGoogle = document.getElementById('btn-google');
-if (btnGoogle) {
-  btnGoogle.addEventListener('click', async (e) => {
-    e.preventDefault();
+  function parametros() {
+    return new URLSearchParams(window.location.search);
+  }
+
+  function destinoSeguro(valor) {
+    if (!valor) return 'dashboard.html';
     try {
-      const r = await fetch('/api/auth/google/status');
-      const data = await r.json();
-      if (!data.configured) {
-        const errDiv = document.getElementById('google-error');
-        if (errDiv) {
-          errDiv.textContent = 'Google Login no esta configurado. El administrador debe agregar las credenciales de Google en el archivo .env';
-          errDiv.classList.remove('d-none');
-          errDiv.classList.replace('alert-warning', 'alert-info');
-        }
-        return;
-      }
-      window.location.href = '/api/auth/google';
+      const url = new URL(valor, window.location.origin);
+      if (url.origin !== window.location.origin) return 'dashboard.html';
+      const archivo = url.pathname.split('/').pop() || 'index.html';
+      if (!url.pathname.startsWith('/') || url.pathname.startsWith('//')) return 'dashboard.html';
+      if (!PAGINAS_PERMITIDAS.has(archivo)) return 'dashboard.html';
+      return `${url.pathname}${url.search}${url.hash}`;
     } catch {
-      window.location.href = '/api/auth/google';
+      return 'dashboard.html';
     }
-  });
-}
+  }
 
-// ---------- LOGIN ----------
-const loginForm = document.getElementById('login-form');
-if (loginForm) {
-  loginForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
+  function mostrarMensaje(id, mensaje, tipo = 'error') {
+    const contenedor = document.getElementById(id);
+    if (!contenedor) return;
+    contenedor.classList.remove('alerta--error', 'alerta--advertencia', 'alerta--info');
+    contenedor.classList.add(`alerta--${tipo}`);
+    contenedor.textContent = mensaje;
+    contenedor.hidden = false;
+  }
+
+  function limpiarMensaje(id) {
+    const contenedor = document.getElementById(id);
+    if (!contenedor) return;
+    contenedor.textContent = '';
+    contenedor.hidden = true;
+  }
+
+  function conectarLimpieza(campo, idError) {
+    if (!campo) return;
+    campo.addEventListener('input', () => {
+      ui.limpiarErrorCampo(campo, idError);
+      limpiarMensaje(campo.closest('form')?.id === 'register-form' ? 'register-error' : 'login-error');
+    });
+    campo.addEventListener('blur', () => validarCampo(campo, idError));
+  }
+
+  function validarCampo(campo, idError) {
+    if (!campo) return true;
+    const valor = campo.value.trim();
+    if (campo.id === 'name') {
+      if (valor.length < 2) {
+        ui.marcarErrorCampo(campo, 'Ingresa tu nombre (mínimo 2 caracteres).', idError);
+        return false;
+      }
+    } else if (campo.id === 'email') {
+      if (!valor) {
+        ui.marcarErrorCampo(campo, 'Ingresa tu correo electrónico.', idError);
+        return false;
+      }
+      if (!RE_EMAIL.test(valor)) {
+        ui.marcarErrorCampo(campo, 'El correo no tiene un formato válido.', idError);
+        return false;
+      }
+    } else if (campo.id === 'password') {
+      if (campo.value.length < 6) {
+        ui.marcarErrorCampo(campo, 'La contraseña debe tener al menos 6 caracteres.', idError);
+        return false;
+      }
+    } else if (campo.id === 'confirmPassword') {
+      const original = document.getElementById('password');
+      if (!campo.value || campo.value !== original?.value) {
+        ui.marcarErrorCampo(campo, 'Las contraseñas no coinciden.', idError);
+        return false;
+      }
+    }
+    ui.limpiarErrorCampo(campo, idError);
+    return true;
+  }
+
+  /* ---------- Google ---------- */
+  function iniciarGoogle() {
+    const boton = document.getElementById('btn-google');
+    if (!boton) return;
+
+    boton.addEventListener('click', async (evento) => {
+      evento.preventDefault();
+      if (boton.dataset.verificando === '1') return;
+      boton.dataset.verificando = '1';
+      boton.setAttribute('aria-busy', 'true');
+      try {
+        const datos = await api.get('/auth/google/status', { permitir401: true });
+        if (datos && datos.configured) {
+          window.location.assign('/api/auth/google');
+          return;
+        }
+        mostrarMensaje(
+          'google-error',
+          'El inicio de sesión con Google no está configurado. Usa tu correo y contraseña.',
+          'info'
+        );
+      } catch {
+        mostrarMensaje(
+          'google-error',
+          'No se pudo comprobar el servicio de Google. Intenta con tu correo y contraseña.',
+          'advertencia'
+        );
+      } finally {
+        delete boton.dataset.verificando;
+        boton.removeAttribute('aria-busy');
+      }
+    });
+  }
+
+  /* ---------- Login ---------- */
+  function iniciarLogin() {
+    const formulario = document.getElementById('login-form');
+    if (!formulario) return;
 
     const email = document.getElementById('email');
     const password = document.getElementById('password');
-    let valid = true;
+    const boton = document.getElementById('btn-login');
 
-    // Validaciones visuales con Bootstrap
-    if (!email.value.trim()) {
-      email.classList.add('is-invalid');
-      valid = false;
-    } else {
-      email.classList.remove('is-invalid');
-    }
+    conectarLimpieza(email, 'email-error');
+    conectarLimpieza(password, 'password-error');
 
-    if (!password.value || password.value.length < 6) {
-      password.classList.add('is-invalid');
-      valid = false;
-    } else {
-      password.classList.remove('is-invalid');
-    }
+    formulario.addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      limpiarMensaje('login-error');
 
-    if (!valid) return;
+      const emailValido = validarCampo(email, 'email-error');
+      const passwordValido = validarCampo(password, 'password-error');
+      if (!emailValido || !passwordValido) {
+        ui.enfocarPrimerError(formulario);
+        return;
+      }
 
-    try {
-      const data = await apiFetch('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: email.value.trim(),
-          password: password.value
-        }),
-      });
+      ui.setLoading(boton, true);
+      try {
+        const datos = await api.post(
+          '/auth/login',
+          { email: email.value.trim(), password: password.value },
+          { permitir401: true }
+        );
+        ui.toast(datos?.message || 'Sesión iniciada. Te damos la bienvenida.', 'exito');
+        const destino = destinoSeguro(parametros().get('redirect'));
+        window.setTimeout(() => window.location.assign(destino), 450);
+      } catch (error) {
+        const mensaje = error?.status === 401
+          ? 'Correo o contraseña incorrectos. Verifica tus datos.'
+          : error?.message || 'No se pudo iniciar sesión. Intenta nuevamente.';
+        mostrarMensaje('login-error', mensaje, 'error');
+        if (error?.status === 401) {
+          ui.marcarErrorCampo(password, 'Revisa tu contraseña.', 'password-error');
+          password.focus();
+        }
+        ui.setLoading(boton, false);
+      }
+    });
+  }
 
-      showAlert(data.message, 'success');
-      setTimeout(() => window.location.href = 'dashboard.html', 800);
-    } catch (err) {
-      showAlert(err.message, 'danger');
-    }
-  });
-}
+  /* ---------- Registro ---------- */
+  function iniciarRegistro() {
+    const formulario = document.getElementById('register-form');
+    if (!formulario) return;
 
-// ---------- REGISTER ----------
-const registerForm = document.getElementById('register-form');
-if (registerForm) {
-  registerForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-
-    const name = document.getElementById('name');
+    const nombre = document.getElementById('name');
     const email = document.getElementById('email');
     const password = document.getElementById('password');
     const confirmPassword = document.getElementById('confirmPassword');
-    let valid = true;
+    const boton = document.getElementById('btn-register');
 
-    // Validaciones visuales
-    if (!name.value.trim()) { name.classList.add('is-invalid'); valid = false; } else { name.classList.remove('is-invalid'); }
+    conectarLimpieza(nombre, 'name-error');
+    conectarLimpieza(email, 'email-error');
+    conectarLimpieza(password, 'password-error');
+    conectarLimpieza(confirmPassword, 'confirmPassword-error');
 
-    if (!email.value.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
-      email.classList.add('is-invalid'); valid = false;
-    } else { email.classList.remove('is-invalid'); }
+    formulario.addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      limpiarMensaje('register-error');
 
-    if (!password.value || password.value.length < 6) {
-      password.classList.add('is-invalid'); valid = false;
-    } else { password.classList.remove('is-invalid'); }
+      const valido =
+        validarCampo(nombre, 'name-error') &&
+        validarCampo(email, 'email-error') &&
+        validarCampo(password, 'password-error') &&
+        validarCampo(confirmPassword, 'confirmPassword-error');
 
-    if (password.value !== confirmPassword.value) {
-      confirmPassword.classList.add('is-invalid'); valid = false;
-    } else { confirmPassword.classList.remove('is-invalid'); }
+      if (!valido) {
+        ui.enfocarPrimerError(formulario);
+        return;
+      }
 
-    if (!valid) return;
+      ui.setLoading(boton, true);
+      try {
+        const datos = await api.post(
+          '/auth/register',
+          {
+            name: nombre.value.trim(),
+            email: email.value.trim(),
+            password: password.value,
+            confirmPassword: confirmPassword.value,
+          },
+          { permitir401: true }
+        );
+        ui.toast(datos?.message || 'Cuenta creada. Bienvenido a Librería Magna.', 'exito');
+        const destino = destinoSeguro(parametros().get('redirect')) || 'dashboard.html';
+        window.setTimeout(() => window.location.assign(destino), 500);
+      } catch (error) {
+        if (error?.status === 409) {
+          ui.marcarErrorCampo(email, 'Ese correo ya está registrado.', 'email-error');
+          email.focus();
+        }
+        mostrarMensaje('register-error', error?.message || 'No se pudo crear la cuenta.', 'error');
+        ui.setLoading(boton, false);
+      }
+    });
+  }
 
-    try {
-      const data = await apiFetch('/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.value.trim(),
-          email: email.value.trim(),
-          password: password.value,
-          confirmPassword: confirmPassword.value
-        }),
-      });
-
-      showAlert(data.message, 'success');
-      setTimeout(() => window.location.href = 'dashboard.html', 800);
-    } catch (err) {
-      showAlert(err.message, 'danger');
+  function iniciar() {
+    const params = parametros();
+    if (params.get('error') === 'google') {
+      mostrarMensaje(
+        'google-error',
+        'No se pudo iniciar sesión con Google. Intenta nuevamente o usa tu correo y contraseña.',
+        'advertencia'
+      );
     }
-  });
-}
+    if (params.get('expirado') === '1') {
+      ui.toast('Tu sesión expiró. Inicia sesión para continuar.', 'info');
+    }
+
+    iniciarGoogle();
+    iniciarLogin();
+    iniciarRegistro();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', iniciar, { once: true });
+  } else {
+    iniciar();
+  }
+})();
