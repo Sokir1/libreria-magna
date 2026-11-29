@@ -31,7 +31,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Librería Magna $GITHUB_REF_NAME" \
-            --generate-notes \
-            --verify-tag
+          # Idempotente: si la release ya existe, se actualizan los artefactos.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "Librería Magna $GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
