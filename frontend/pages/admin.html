@@ -86,6 +86,72 @@
       </nav>
     </section>
 
+    <section class="panel panel--tabla" aria-labelledby="admin-libros-titulo">
+      <header class="tabla__cabecera">
+        <div>
+          <p class="sobrelinea">Catálogo global</p>
+          <h2 id="admin-libros-titulo">Libros</h2>
+        </div>
+        <p class="texto-suave" id="admin-libros-contador" role="status" aria-live="polite">Cargando libros…</p>
+      </header>
+
+      <div class="admin-filtros" role="search" aria-label="Buscar y filtrar libros">
+        <div class="buscador__control">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false">
+            <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+          </svg>
+          <label class="sr-only" for="admin-libros-busqueda">Buscar libros por título o autor</label>
+          <input
+            class="campo__control"
+            type="search"
+            id="admin-libros-busqueda"
+            name="search"
+            placeholder="Título o autor…"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="admin-libros-ayuda">
+        </div>
+        <label class="admin-filtros__etiqueta" for="admin-libros-estado">Estado</label>
+        <select class="campo__control campo__control--compacto" id="admin-libros-estado" name="status">
+          <option value="">Todos</option>
+          <option value="por_leer">Por leer</option>
+          <option value="leyendo">Leyendo</option>
+          <option value="leido">Leídos</option>
+          <option value="abandonado">Abandonados</option>
+        </select>
+      </div>
+      <p class="campo__ayuda" id="admin-libros-ayuda">La búsqueda y los filtros se aplican en el servidor; la tabla muestra una página a la vez.</p>
+
+      <div class="tabla__contenedor" tabindex="0" role="region" aria-label="Tabla de libros, desplazable horizontalmente">
+        <table class="tabla">
+          <caption class="sr-only">Libros de todos los usuarios registrados en Librería Magna</caption>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Título</th>
+              <th scope="col">Autor</th>
+              <th scope="col">Dueño</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Calificación</th>
+              <th scope="col">Actualizado</th>
+              <th scope="col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="admin-books-table">
+            <tr>
+              <td colspan="8" class="texto-suave">Cargando libros…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav id="paginacion-libros" class="paginacion" aria-label="Paginación de libros" hidden>
+        <button class="boton boton--fantasma boton--chico" type="button" id="libros-anterior" aria-label="Página anterior de libros">← Anterior</button>
+        <span class="paginacion__indicador" id="libros-indicador">Página 1 de 1</span>
+        <button class="boton boton--fantasma boton--chico" type="button" id="libros-siguiente" aria-label="Página siguiente de libros">Siguiente →</button>
+      </nav>
+    </section>
+
     <p class="texto-tenue texto-centrado">Los cambios de rol y las bajas se aplican de inmediato.</p>
     <p id="admin-feedback" class="sr-only" role="status" aria-live="polite"></p>
   </main>

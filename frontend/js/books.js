@@ -98,20 +98,29 @@
         ]);
         const stats = respuestaStats?.stats || {};
         const libros = main.normalizarLista(respuestaLibros);
+        const byStatus = stats.byStatus || {
+          por_leer: stats.por_leer,
+          leyendo: stats.leyendo,
+          leido: stats.leidos,
+          abandonado: stats.abandonados,
+        };
+        const total = Number(stats.totalBooks ?? stats.total) || 0;
 
-        document.getElementById('stat-total').textContent = Number(stats.total) || 0;
-        document.getElementById('stat-leidos').textContent = Number(stats.leidos) || 0;
-        document.getElementById('stat-leyendo').textContent = Number(stats.leyendo) || 0;
-        const promedio = Number(stats.promedio_rating);
+        document.getElementById('stat-total').textContent = String(total);
+        document.getElementById('stat-leidos').textContent = String(Number(byStatus.leido) || 0);
+        document.getElementById('stat-leyendo').textContent = String(Number(byStatus.leyendo) || 0);
+        const promedio = Number(stats.averageRating ?? stats.promedio_rating);
         document.getElementById('stat-rating').textContent =
           Number.isFinite(promedio) && promedio > 0
             ? promedio.toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
             : '—';
 
         renderGraficos(stats, libros);
+        renderGeneros(stats.topGenres);
+        renderTerminados(stats.recentCompleted);
         renderLibroDelDia(libros);
         renderRecientes(libros);
-        if (graficos) graficos.hidden = libros.length === 0;
+        if (graficos) graficos.hidden = total === 0;
       } catch (error) {
         ui.mostrarAlerta(errorEl, error?.message || 'No se pudo cargar tu biblioteca.');
         ui.toast(error?.message || 'No se pudo cargar tu biblioteca.', 'error');
@@ -156,18 +165,20 @@
     const ratings = document.getElementById('chart-rating');
     if (!estados || !ratings) return;
 
-    const total = Number(stats.total) || 0;
-    const porLeer = Number(stats.por_leer) || 0;
-    const leyendo = Number(stats.leyendo) || 0;
-    const leidos = Number(stats.leidos) || 0;
-    const abandonados = Math.max(0, total - porLeer - leyendo - leidos);
+    const byStatus = stats.byStatus || {
+      por_leer: stats.por_leer,
+      leyendo: stats.leyendo,
+      leido: stats.leidos,
+      abandonado: stats.abandonados,
+    };
+    const total = Number(stats.totalBooks ?? stats.total) || 0;
 
     estados.innerHTML = total
       ? barrasHTML([
-          { etiqueta: 'Por leer', valor: porLeer, variante: 'info' },
-          { etiqueta: 'Leyendo', valor: leyendo, variante: 'advertencia' },
-          { etiqueta: 'Leídos', valor: leidos, variante: 'exito' },
-          { etiqueta: 'Abandonados', valor: abandonados, variante: 'peligro' },
+          { etiqueta: 'Por leer', valor: Number(byStatus.por_leer) || 0, variante: 'info' },
+          { etiqueta: 'Leyendo', valor: Number(byStatus.leyendo) || 0, variante: 'advertencia' },
+          { etiqueta: 'Leídos', valor: Number(byStatus.leido) || 0, variante: 'exito' },
+          { etiqueta: 'Abandonados', valor: Number(byStatus.abandonado) || 0, variante: 'peligro' },
         ])
       : '<p class="grafico-barras__vacio">Aún no hay libros para graficar.</p>';
 
@@ -187,6 +198,55 @@
           }))
         )
       : '<p class="grafico-barras__vacio">Todavía no hay calificaciones registradas.</p>';
+  }
+
+  function renderGeneros(topGenres) {
+    const contenedor = document.getElementById('chart-genres');
+    if (!contenedor) return;
+
+    const items = (Array.isArray(topGenres) ? topGenres : [])
+      .map((genero) => ({
+        etiqueta: texto(genero?.genre, 'Sin género'),
+        valor: Number(genero?.count) || 0,
+      }))
+      .filter((item) => item.valor > 0)
+      .slice(0, 5);
+
+    contenedor.innerHTML = items.length
+      ? barrasHTML(items.map((item) => ({ ...item, variante: 'rating' })))
+      : '<p class="grafico-barras__vacio">Todavía no hay géneros para mostrar.</p>';
+  }
+
+  function renderTerminados(recentCompleted) {
+    const contenedor = document.getElementById('recent-completed');
+    if (!contenedor) return;
+
+    const libros = Array.isArray(recentCompleted) ? recentCompleted.slice(0, 5) : [];
+    if (!libros.length) {
+      contenedor.innerHTML =
+        '<p class="grafico-barras__vacio">Cuando marques un libro como leído, aparecerá acá.</p>';
+      return;
+    }
+
+    contenedor.innerHTML =
+      '<ul class="lista-terminados__items">' +
+      libros
+        .map((libro) => {
+          const titulo = texto(libro?.title, 'Libro sin título');
+          const autor = texto(libro?.author, 'Autor desconocido');
+          const enlace = libro?.id
+            ? `edit-item.html?id=${encodeURIComponent(libro.id)}`
+            : 'items.html';
+          return (
+            '<li class="lista-terminados__item">' +
+            `<a class="lista-terminados__titulo" href="${enlace}">${ui.escapeHTML(titulo)}</a>` +
+            '<span class="lista-terminados__meta">' +
+            `${ui.escapeHTML(autor)} · ${ui.formatearRating(libro?.rating, { mostrarNumero: true })} · ${ui.formatearFecha(libro?.updated_at)}` +
+            '</span></li>'
+          );
+        })
+        .join('') +
+      '</ul>';
   }
 
   function renderLibroDelDia(libros) {
@@ -254,6 +314,8 @@
       libros: [],
       filtro: 'todos',
       pagina: 1,
+      total: 0,
+      totalPaginas: 0,
       busqueda: '',
       secuencia: 0,
       controlador: null,
@@ -271,11 +333,6 @@
     const entradaBusqueda = document.getElementById('search-input');
     const errorEl = document.getElementById('catalogo-error');
     const botonImprimir = document.getElementById('btn-export-pdf');
-
-    function librosFiltrados() {
-      if (estado.filtro === 'todos') return estado.libros;
-      return estado.libros.filter((libro) => libro.status === estado.filtro);
-    }
 
     function cancelarPeticion() {
       if (estado.controlador) {
@@ -314,27 +371,25 @@
       estado.cargando = true;
 
       try {
-        const consulta = estado.busqueda;
-        let ruta;
-        if (consulta) {
-          ruta = estado.verTodos
-            ? '/books?all=true'
-            : `/books/search?q=${encodeURIComponent(consulta)}`;
-        } else {
-          ruta = estado.verTodos ? '/books?all=true' : '/books';
-        }
+        // La búsqueda, el filtro y la página los resuelve el servidor:
+        // el catálogo ya no descarga todos los libros para filtrar en el
+        // cliente. `scope=all` solo lo honra el backend para admin.
+        const parametros = new URLSearchParams({
+          page: String(estado.pagina),
+          limit: String(estado.tamano),
+        });
+        if (estado.busqueda) parametros.set('search', estado.busqueda);
+        if (estado.filtro !== 'todos') parametros.set('status', estado.filtro);
+        if (estado.verTodos) parametros.set('scope', 'all');
+        const ruta = `/books?${parametros.toString()}`;
+
         const respuesta = await api.get(ruta, { signal: controlador.signal });
         if (secuencia !== estado.secuencia) return;
 
-        let libros = main.normalizarLista(respuesta);
-        if (consulta && estado.verTodos) {
-          const termino = consulta.toLowerCase();
-          libros = libros.filter((libro) =>
-            `${libro.title || ''} ${libro.author || ''}`.toLowerCase().includes(termino)
-          );
-        }
-        estado.libros = libros;
-        estado.pagina = 1;
+        const meta = respuesta?.meta || {};
+        estado.libros = main.normalizarLista(respuesta);
+        estado.total = Number(meta.total) || 0;
+        estado.totalPaginas = Number(meta.totalPages) || 0;
         render();
       } catch (error) {
         if (esAbortado(error, controlador) || secuencia !== estado.secuencia) return;
@@ -350,13 +405,17 @@
     }
 
     function render() {
-      const filtrados = librosFiltrados();
-      const total = filtrados.length;
-      const paginas = Math.max(1, Math.ceil(total / estado.tamano));
-      estado.pagina = Math.min(Math.max(1, estado.pagina), paginas);
+      const total = estado.total;
+      const paginas = Math.max(1, estado.totalPaginas);
       const inicio = (estado.pagina - 1) * estado.tamano;
-      const visibles = filtrados.slice(inicio, inicio + estado.tamano);
+      const visibles = estado.libros;
       const fin = inicio + visibles.length;
+
+      if (estado.pagina > paginas && total > 0) {
+        estado.pagina = paginas;
+        cargarLibros();
+        return;
+      }
 
       if (total === 0) {
         const mensaje = estado.busqueda
@@ -396,12 +455,11 @@
     }
 
     function irAPagina(pagina) {
-      const filtrados = librosFiltrados();
-      const paginas = Math.max(1, Math.ceil(filtrados.length / estado.tamano));
+      const paginas = Math.max(1, estado.totalPaginas);
       const destino = Math.min(Math.max(1, pagina), paginas);
       if (destino === estado.pagina) return;
       estado.pagina = destino;
-      render();
+      cargarLibros();
       const reducido = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       contenedor.focus({ preventScroll: true });
       contenedor.scrollIntoView({ behavior: reducido ? 'auto' : 'smooth', block: 'start' });
@@ -422,11 +480,8 @@
       ui.setLoading(boton, true);
       try {
         await api.del(`/books/${encodeURIComponent(id)}`);
-        estado.libros = estado.libros.filter((item) => String(item.id) !== String(id));
-        const filtrados = librosFiltrados();
-        const paginas = Math.max(1, Math.ceil(filtrados.length / estado.tamano));
-        if (estado.pagina > paginas) estado.pagina = paginas;
-        render();
+        // El total y la página autoritativos vuelven en meta: recargamos.
+        await cargarLibros();
         ui.toast('Libro eliminado del catálogo.', 'exito');
       } catch (error) {
         ui.setLoading(boton, false);
@@ -436,32 +491,56 @@
       }
     }
 
-    function prepararImpresion() {
+    async function prepararImpresion() {
       const impresion = document.getElementById('catalogo-impresion');
       if (!impresion) return;
-      const filtrados = librosFiltrados();
-      if (!filtrados.length) return;
-      const fecha = ui.formatearFecha(new Date(), { day: 'numeric', month: 'long', year: 'numeric' });
-      impresion.innerHTML =
-        '<header class="impresion-catalogo__cabecera">' +
-        '<h1>Librería Magna · Catálogo</h1>' +
-        `<p>${filtrados.length} ${filtrados.length === 1 ? 'libro' : 'libros'} · ${ui.escapeHTML(fecha)}</p>` +
-        '</header>' +
-        '<div class="impresion-catalogo__rejilla">' +
-        filtrados.map((libro) => libroCard(libro)).join('') +
-        '</div>';
-      impresion.querySelectorAll('img').forEach((imagen) => {
-        imagen.loading = 'eager';
-      });
-      impresion.hidden = false;
-      document.body.classList.add('imprimiendo');
-      const limpiar = () => {
-        impresion.hidden = true;
-        document.body.classList.remove('imprimiendo');
-        window.removeEventListener('afterprint', limpiar);
-      };
-      window.addEventListener('afterprint', limpiar, { once: true });
-      window.print();
+      if (botonImprimir) botonImprimir.disabled = true;
+
+      try {
+        // La impresión también es completa: recorre las páginas que devuelve
+        // el servidor con los filtros activos, sin volver a filtrar en cliente.
+        const parametrosBase = new URLSearchParams({ limit: '100' });
+        if (estado.busqueda) parametrosBase.set('search', estado.busqueda);
+        if (estado.filtro !== 'todos') parametrosBase.set('status', estado.filtro);
+        if (estado.verTodos) parametrosBase.set('scope', 'all');
+
+        const primera = await api.get(`/books?page=1&${parametrosBase.toString()}`);
+        const libros = [...main.normalizarLista(primera)];
+        const totalPaginas = Number(primera?.meta?.totalPages) || 0;
+        for (let pagina = 2; pagina <= totalPaginas; pagina += 1) {
+          const restante = await api.get(`/books?page=${pagina}&${parametrosBase.toString()}`);
+          libros.push(...main.normalizarLista(restante));
+        }
+        if (!libros.length) return;
+
+        const fecha = ui.formatearFecha(new Date(), { day: 'numeric', month: 'long', year: 'numeric' });
+        impresion.innerHTML =
+          '<header class="impresion-catalogo__cabecera">' +
+          '<h1>Librería Magna · Catálogo</h1>' +
+          `<p>${libros.length} ${libros.length === 1 ? 'libro' : 'libros'} · ${ui.escapeHTML(fecha)}</p>` +
+          '</header>' +
+          '<div class="impresion-catalogo__rejilla">' +
+          libros.map((libro) => libroCard(libro)).join('') +
+          '</div>';
+        impresion.querySelectorAll('img').forEach((imagen) => {
+          imagen.loading = 'eager';
+        });
+        impresion.hidden = false;
+        document.body.classList.add('imprimiendo');
+        const limpiar = () => {
+          impresion.hidden = true;
+          document.body.classList.remove('imprimiendo');
+          window.removeEventListener('afterprint', limpiar);
+        };
+        window.addEventListener('afterprint', limpiar, { once: true });
+        window.print();
+      } catch (error) {
+        const mensaje = error?.message || 'No se pudo preparar la impresión del catálogo.';
+        ui.mostrarAlerta(errorEl, mensaje);
+        ui.toast(mensaje, 'error');
+      } finally {
+        if (botonImprimir) botonImprimir.disabled = false;
+      }
     }
 
     /* Eventos */
@@ -476,7 +555,8 @@
           otro.setAttribute('aria-pressed', String(activo));
           otro.classList.toggle('filtro--activo', activo);
         });
-        render();
+        estado.pagina = 1;
+        cargarLibros();
       });
     });
 
@@ -490,7 +570,10 @@
             ? `Buscando «${estado.busqueda}»…`
             : 'Cargando libros…';
         }
-        temporizadorBusqueda = window.setTimeout(() => cargarLibros(), 300);
+        temporizadorBusqueda = window.setTimeout(() => {
+          estado.pagina = 1;
+          cargarLibros();
+        }, 300);
       });
     }
 
@@ -520,6 +603,7 @@
     if (alternarTodos) {
       alternarTodos.addEventListener('change', () => {
         estado.verTodos = alternarTodos.checked;
+        estado.pagina = 1;
         cargarLibros();
       });
     }

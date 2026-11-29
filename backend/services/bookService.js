@@ -18,6 +18,29 @@ const COLUMNAS_ORDEN = Object.freeze({
   rating: 'b.rating',
 });
 
+// Columnas y orden del CSV de exportación. El orden es parte del contrato
+// público de la descarga y de las pruebas de fórmulas.
+const COLUMNAS_EXPORTACION = Object.freeze([
+  'id',
+  'title',
+  'author',
+  'genre',
+  'status',
+  'rating',
+  'notes',
+  'cover_url',
+  'created_at',
+  'updated_at',
+]);
+
+// Prefijos que una hoja de cálculo puede interpretar como fórmula. Al
+// exportar se antepone un apóstrofo para neutralizarlos (CSV injection).
+const PREFIJOS_FORMULA = Object.freeze(['=', '+', '-', '@', '\t', '\r']);
+
+const INSERT_LIBRO_SQL = `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING *`;
+
 function construirFiltros({ userId, q, status }) {
   const condiciones = [];
   const valores = [];
@@ -46,7 +69,8 @@ function construirFiltros({ userId, q, status }) {
 /**
  * Lista libros paginados. `userId = null` significa "todos" y solo se
  * usa desde el controlador cuando la sesión es de administrador.
- * `limit = null` desactiva la paginación (compatibilidad con ?all=true).
+ * La paginación es siempre obligatoria: el modo sin límites de ?all=true
+ * quedó en desuso porque no escala con catálogos grandes.
  */
 async function getBooks({
   userId = null,
@@ -57,7 +81,6 @@ async function getBooks({
   sort = 'updated_at',
   order = 'desc',
 } = {}) {
-  const sinLimite = limit === null;
   const { pagina, tamano, offset } = normalizarPaginacion({ page, limit });
   const { valores, where } = construirFiltros({ userId, q, status });
 
@@ -72,26 +95,21 @@ async function getBooks({
     valores
   );
 
-  const limiteSql = sinLimite
-    ? ''
-    : `LIMIT $${valores.length + 1} OFFSET $${valores.length + 2}`;
-  const parametrosFilas = sinLimite ? valores : [...valores, tamano, offset];
-
   const filasResultado = await getPool().query(
     `SELECT b.*, u.name AS owner_name
        FROM books b
        JOIN users u ON u.id = b.user_id
        ${where}
       ORDER BY ${columna} ${direccion}, b.id ${direccion}
-      ${limiteSql}`,
-    parametrosFilas
+      LIMIT $${valores.length + 1} OFFSET $${valores.length + 2}`,
+    [...valores, tamano, offset]
   );
 
   return {
     rows: filasResultado.rows,
     total: totalResultado.rows[0].total,
     page: pagina,
-    limit: sinLimite ? null : tamano,
+    limit: tamano,
   };
 }
 
@@ -110,32 +128,29 @@ async function getBookById(id, { userId = null, isAdmin = false } = {}) {
   return resultado.rows[0] || null;
 }
 
-async function createBook({
-  title,
-  author,
-  genre,
-  status,
-  rating,
-  notes,
-  cover_url,
-  userId,
-}) {
-  const resultado = await getPool().query(
-    `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING *`,
-    [
-      title,
-      author,
-      genre ?? 'General',
-      status ?? 'por_leer',
-      rating ?? 0,
-      notes ?? '',
-      cover_url ?? '',
-      userId,
-    ]
-  );
+/** Parámetros del INSERT compartidos por el alta y la importación masiva. */
+function parametrosLibro(libro, userId) {
+  return [
+    libro.title,
+    libro.author,
+    libro.genre ?? 'General',
+    libro.status ?? 'por_leer',
+    libro.rating ?? 0,
+    libro.notes ?? '',
+    libro.cover_url ?? '',
+    userId,
+  ];
+}
+
+/** Ejecuta el INSERT con cualquier cliente con `.query` (pool o transacción). */
+async function insertarLibro(cliente, libro, userId) {
+  const resultado = await cliente.query(INSERT_LIBRO_SQL, parametrosLibro(libro, userId));
   return resultado.rows[0];
+}
+
+async function createBook(libro) {
+  const { userId, ...datos } = libro;
+  return insertarLibro(getPool(), datos, userId);
 }
 
 /**
@@ -183,7 +198,23 @@ async function deleteBook(id, { userId = null, isAdmin = false } = {}) {
   return resultado.rows[0] || null;
 }
 
-/** Resumen del usuario en una sola consulta con agregados FILTER. */
+/** pg entrega `json`/`jsonb` ya parseado; toleramos el string por si acaso. */
+function listaJSON(valor) {
+  if (Array.isArray(valor)) return valor;
+  if (typeof valor !== 'string') return [];
+  try {
+    const parseado = JSON.parse(valor);
+    return Array.isArray(parseado) ? parseado : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resumen del usuario en una sola consulta: agregados FILTER, géneros más
+ * leídos (top 5) y últimos libros terminados (5). Las claves nuevas son las
+ * canónicas; el frontend migró desde `total`/`leidos`/`promedio_rating`.
+ */
 async function getStats(userId) {
   const resultado = await getPool().query(
     `SELECT
@@ -192,21 +223,119 @@ async function getStats(userId) {
         (COUNT(*) FILTER (WHERE status = 'leyendo'))::int AS leyendo,
         (COUNT(*) FILTER (WHERE status = 'por_leer'))::int AS por_leer,
         (COUNT(*) FILTER (WHERE status = 'abandonado'))::int AS abandonados,
-        COALESCE((AVG(rating) FILTER (WHERE rating > 0))::float, 0) AS promedio_rating
+        COALESCE((AVG(rating) FILTER (WHERE rating > 0))::float, 0) AS average_rating,
+        COALESCE((
+          SELECT json_agg(genero)
+            FROM (
+              SELECT b.genre AS genre, COUNT(*)::int AS count
+                FROM books b
+               WHERE b.user_id = $1
+               GROUP BY b.genre
+               ORDER BY count DESC, b.genre ASC
+               LIMIT 5
+            ) AS genero
+        ), '[]'::json) AS top_genres,
+        COALESCE((
+          SELECT json_agg(reciente)
+            FROM (
+              SELECT b.id, b.title, b.author, b.genre, b.rating, b.status,
+                     b.cover_url, b.updated_at
+                FROM books b
+               WHERE b.user_id = $1 AND b.status = 'leido'
+               ORDER BY b.updated_at DESC, b.id DESC
+               LIMIT 5
+            ) AS reciente
+        ), '[]'::json) AS recent_completed
        FROM books
       WHERE user_id = $1`,
     [userId]
   );
 
-  const fila = resultado.rows[0];
+  const fila = resultado.rows[0] || {};
+  const total = Number(fila.total) || 0;
+  const leidos = Number(fila.leidos) || 0;
+  const leyendo = Number(fila.leyendo) || 0;
+  const porLeer = Number(fila.por_leer) || 0;
+  const abandonados = Number(fila.abandonados) || 0;
+  const promedio = Number(fila.average_rating ?? fila.promedio_rating ?? 0);
+  const averageRating = Number.isFinite(promedio) ? Number(promedio.toFixed(1)) : 0;
+
   return {
-    total: fila.total,
-    leidos: fila.leidos,
-    leyendo: fila.leyendo,
-    por_leer: fila.por_leer,
-    abandonados: fila.abandonados,
-    promedio_rating: Number(fila.promedio_rating || 0).toFixed(1),
+    totalBooks: total,
+    byStatus: {
+      por_leer: porLeer,
+      leyendo,
+      leido: leidos,
+      abandonado: abandonados,
+    },
+    averageRating,
+    topGenres: listaJSON(fila.top_genres),
+    recentCompleted: listaJSON(fila.recent_completed),
   };
+}
+
+/** Libros del usuario listos para exportar, sin paginación. */
+async function getBooksForExport(userId) {
+  const resultado = await getPool().query(
+    `SELECT ${COLUMNAS_EXPORTACION.join(', ')}
+       FROM books
+      WHERE user_id = $1
+      ORDER BY updated_at DESC, id DESC`,
+    [userId]
+  );
+  return resultado.rows;
+}
+
+/**
+ * Antepone un apóstrofo a los valores que una hoja de cálculo podría
+ * ejecutar como fórmula. Es la mitigación estándar de CSV injection.
+ */
+function neutralizarFormula(valor) {
+  const texto =
+    valor instanceof Date ? valor.toISOString() : valor === null || valor === undefined ? '' : String(valor);
+  return PREFIJOS_FORMULA.some((prefijo) => texto.startsWith(prefijo)) ? `'${texto}` : texto;
+}
+
+/** Serializa una celda CSV: neutraliza fórmulas y entrecomilla si hace falta. */
+function celdaCSV(valor) {
+  const texto = neutralizarFormula(valor);
+  return /[",\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+}
+
+/** Convierte filas de libros en un CSV con cabecera estable (LF). */
+function filasACSV(filas) {
+  const lineas = [COLUMNAS_EXPORTACION.join(',')];
+  for (const fila of filas) {
+    lineas.push(COLUMNAS_EXPORTACION.map((columna) => celdaCSV(fila[columna])).join(','));
+  }
+  return lineas.join('\n');
+}
+
+/**
+ * Inserta un lote dentro de una única transacción. Si cualquier fila falla,
+ * el ROLLBACK deja la base como estaba y el error se propaga al controlador.
+ */
+async function importBooks(userId, libros) {
+  const cliente = await getPool().connect();
+  const insertados = [];
+
+  try {
+    await cliente.query('BEGIN');
+    for (const libro of libros) {
+      insertados.push(await insertarLibro(cliente, libro, userId));
+    }
+    await cliente.query('COMMIT');
+    return { importedCount: insertados.length, books: insertados };
+  } catch (error) {
+    try {
+      await cliente.query('ROLLBACK');
+    } catch {
+      // Si la conexión ya no responde, el error original sigue siendo el útil.
+    }
+    throw error;
+  } finally {
+    cliente.release();
+  }
 }
 
 /**
@@ -224,5 +353,10 @@ module.exports = {
   updateBook,
   deleteBook,
   getStats,
+  getBooksForExport,
+  filasACSV,
+  neutralizarFormula,
+  celdaCSV,
+  importBooks,
   searchBooks,
 };

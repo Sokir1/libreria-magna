@@ -12,17 +12,17 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | HTTP | `backend/test/http.test.js` | No | Arranque de Express, estáticos, rutas privadas, validación temprana y CORS. |
 | Integración | `backend/test/integration/` | PostgreSQL 16 real | Sesión, CSRF, límites, permisos, CRUD y restricciones del motor. |
 
-`npm test` ejecuta las tres capas. Si `TEST_DATABASE_URL` no está definida, las 26
+`npm test` ejecuta las tres capas. Si `TEST_DATABASE_URL` no está definida, las 30
 pruebas de integración se omiten y el resultado sigue en verde:
 
 ```text
-ℹ tests 129
-ℹ pass 103
+ℹ tests 149
+ℹ pass 119
 ℹ fail 0
-ℹ skipped 26
+ℹ skipped 30
 ```
 
-Los 103 casos que pasan son 100 pruebas reales (95 unitarias + 5 HTTP) y 3
+Los 119 casos que pasan son 116 pruebas reales (108 unitarias + 8 HTTP) y 3
 archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
 `test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
 no declaren casos propios.
@@ -36,12 +36,12 @@ manejador de errores en producción arrancan procesos hijos aislados.
 
 | Archivo | Casos | Qué verifica |
 | --- | ---: | --- |
-| `test/unit/schemas.test.js` | 41 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, ids y mensajes en español. |
-| `test/unit/bookService.test.js` | 20 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` en una sola consulta y propagación de errores del pool. |
+| `test/unit/schemas.test.js` | 47 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, `search`, `scope`, exportación, importación de hasta 100 libros, ids y mensajes en español. |
+| `test/unit/bookService.test.js` | 27 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` agregado, exportación CSV con neutralización de fórmulas, importación transaccional y propagación de errores del pool. |
 | `test/unit/authService.test.js` | 12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
 | `test/unit/middleware.test.js` | 16 | `requireAuth`/`requireAdmin` (401/403/next), `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
 | `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
-| `test/http.test.js` | 5 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base y ausencia de CORS para orígenes arbitrarios. |
+| `test/http.test.js` | 8 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base, ausencia de CORS para orígenes arbitrarios, export/import sin sesión y contenedores del dashboard y del panel admin. |
 | `test/helpers/fakePool.js` | — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`. |
 
 ## 3. Cómo ejecutar
@@ -141,10 +141,11 @@ falla por cobertura.
 ## 6. Qué cubre la suite de integración
 
 La suite de [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md) levanta PostgreSQL
-real y cubre 26 casos: registro, login, sesión, logout, perfil, CRUD de libros,
-paginación, búsqueda, aislamiento entre usuarios, 404 para recursos ajenos,
-estadísticas, cabeceras de helmet, CSRF real en un proceso hijo, límites de login
-y rutas de administración. El CI la ejecuta contra un servicio `postgres:16` en
+real y cubre 30 casos: registro, login, sesión, logout, perfil, CRUD de libros,
+paginación con `search` y `scope=all`, aislamiento entre usuarios, 404 para
+recursos ajenos, estadísticas agregadas, exportación CSV/JSON con neutralización
+de fórmulas, importación transaccional, cabeceras de helmet, CSRF real en un
+proceso hijo, límites de login y rutas de administración. El CI la ejecuta contra un servicio `postgres:16` en
 cada PR y en cada push a `main`.
 
 Quedan fuera de la automatización:

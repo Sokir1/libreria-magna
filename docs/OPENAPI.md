@@ -9,7 +9,7 @@ sirve desde el mismo proceso Express:
 | Especificación en JSON | <http://localhost:3000/api/docs.json> |
 | Especificación en YAML | [`docs/openapi.yaml`](openapi.yaml)   |
 
-Cubre 22 operaciones: los 19 endpoints de [`docs/API.md`](API.md),
+Cubre 24 operaciones: los 21 endpoints de [`docs/API.md`](API.md),
 `GET /api/csrf-token` y los dos endpoints de documentación. Estos tres últimos
 están mencionados al final del resumen de rutas de la referencia escrita.
 
