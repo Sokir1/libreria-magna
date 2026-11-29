@@ -1,0 +1,1839 @@
+openapi: 3.1.0
+info:
+  title: Librería Magna API
+  version: 1.0.0
+  description: |
+    API HTTP/JSON de Librería Magna, una biblioteca personal con catálogo de
+    libros, seguimiento de lectura, usuarios y panel de administración.
+
+    **Autenticación.** La API usa una sesión de Express transportada en la
+    cookie `lm.sid` (HttpOnly, SameSite=Lax). No hay tokens Bearer: el navegador
+    la envía automáticamente en el mismo origen. Los endpoints que requieren
+    sesión responden `401` sin ella.
+
+    **CSRF.** Toda petición mutante (`POST`, `PUT`, `DELETE`) exige el token
+    CSRF de doble envío. Se obtiene con `GET /api/csrf-token`, que además deja
+    la cookie `lm.csrf`; el valor devuelto se repite en la cabecera
+    `x-csrf-token`. La UI de Swagger lo solicita automáticamente para cada
+    operación mutante.
+
+    **Paginación.** Los listados devuelven `data` con la página actual y `meta`
+    con `page`, `limit`, `total` y `totalPages`. `page` empieza en 1 y `limit`
+    admite de 1 a 100. Los alias `books` y `users` repiten la página actual por
+    compatibilidad con el frontend anterior y no deben usarse para totales.
+
+    **Validación.** Los cuerpos, parámetros de ruta y query se validan con zod.
+    Un error de validación responde `400` con `error` y `detalles` por campo.
+    Los campos desconocidos del cuerpo se descartan. Los parsers aceptan JSON
+    de hasta 100 KB: un JSON malformado responde `400` y un cuerpo mayor, `413`,
+    ambos con la forma de error general.
+
+    **Errores.** La forma general es `{ error, detalles?, requestId? }`. Un
+    recurso ajeno responde `404` (no `403`) para no revelar su existencia.
+
+    **Límites de peticiones.** El limitador global admite 300 peticiones cada
+    15 minutos por IP. Login: 5 intentos fallidos cada 15 minutos. Registro:
+    10 cada hora. Escrituras sobre libros: 60 cada 15 minutos. Al superarlos se
+    responde `429`. La documentación (`/api/docs` y `/api/docs.json`) está
+    excluida del limitador global para que la UI cargue siempre.
+
+    **Fechas.** Los `TIMESTAMP` de PostgreSQL viajan como cadenas ISO 8601.
+  contact:
+    name: Equipo de Librería Magna
+    email: equipo@libreriamagna.example
+servers:
+  - url: http://localhost:3000
+    description: Servidor local de desarrollo
+tags:
+  - name: Salud
+    description: Comprobación de disponibilidad del proceso Express.
+  - name: Autenticación
+    description: Registro, login, sesión, perfil y flujo de Google OAuth 2.0.
+  - name: Libros
+    description: CRUD del catálogo personal, búsqueda, estadísticas y paginación.
+  - name: Usuarios
+    description: Administración de cuentas y roles; requiere rol `admin`.
+  - name: Documentación
+    description: Especificación OpenAPI y UI interactiva de Swagger.
+security:
+  - cookieAuth: []
+paths:
+  /api/health:
+    get:
+      tags:
+        - Salud
+      operationId: getHealth
+      summary: Comprobar disponibilidad
+      description: |
+        Verifica que Express responde. No consulta PostgreSQL ni exige sesión.
+        Está exento de CSRF; el limitador global sí lo alcanza.
+      security: []
+      responses:
+        "200":
+          description: El proceso HTTP está disponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    const: ok
+              example:
+                status: ok
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/register:
+    post:
+      tags:
+        - Autenticación
+      operationId: registerUser
+      summary: Registrar una cuenta
+      description: |
+        Crea un usuario con rol `user`, guarda la contraseña con bcrypt, inicia
+        sesión y devuelve el usuario sin contraseña. El email se normaliza a
+        minúsculas y `confirmPassword` es opcional, pero si se envía debe
+        coincidir con `password`.
+
+        Requiere token CSRF. El limitador de registro admite 10 altas por hora
+        e IP; el global, 300 peticiones cada 15 minutos.
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistroUsuario"
+            example:
+              name: Ana Lectora
+              email: ana.lectora@example.com
+              password: lectura2026
+              confirmPassword: lectura2026
+      responses:
+        "201":
+          description: Cuenta creada y sesión iniciada en la cookie `lm.sid`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - user
+                properties:
+                  message:
+                    type: string
+                    const: Usuario registrado exitosamente
+                  user:
+                    $ref: "#/components/schemas/UsuarioSesion"
+              example:
+                message: Usuario registrado exitosamente
+                user:
+                  id: 2
+                  name: Ana Lectora
+                  email: ana.lectora@example.com
+                  role: user
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "409":
+          $ref: "#/components/responses/Conflicto"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/login:
+    post:
+      tags:
+        - Autenticación
+      operationId: loginUser
+      summary: Iniciar sesión
+      description: |
+        Valida email y contraseña e inicia la sesión en la cookie `lm.sid`.
+        El mensaje de error es el mismo para un correo inexistente y una
+        contraseña incorrecta.
+
+        Requiere token CSRF. El limitador de login cuenta solo los intentos
+        fallidos y admite 5 cada 15 minutos por IP.
+      security:
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Login"
+            example:
+              email: ana.lectora@example.com
+              password: lectura2026
+      responses:
+        "200":
+          description: Credenciales válidas; la sesión se guarda en `lm.sid`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - user
+                properties:
+                  message:
+                    type: string
+                    const: Sesión iniciada
+                  user:
+                    $ref: "#/components/schemas/UsuarioSesion"
+              example:
+                message: Sesión iniciada
+                user:
+                  id: 2
+                  name: Ana Lectora
+                  email: ana.lectora@example.com
+                  role: user
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          description: El correo no existe o la contraseña es incorrecta.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              example:
+                error: Correo o contraseña incorrectos
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/logout:
+    post:
+      tags:
+        - Autenticación
+      operationId: logoutUser
+      summary: Cerrar sesión
+      description: |
+        Destruye la sesión actual y responde con éxito aunque no hubiera una
+        sesión activa. Requiere token CSRF.
+      security:
+        - csrfToken: []
+      responses:
+        "200":
+          description: Sesión destruida.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                properties:
+                  message:
+                    type: string
+                    const: Sesión cerrada
+              example:
+                message: Sesión cerrada
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/me:
+    get:
+      tags:
+        - Autenticación
+      operationId: getCurrentUser
+      summary: Consultar la sesión actual
+      description: Devuelve el usuario guardado en la sesión, sin datos de la base.
+      responses:
+        "200":
+          description: Hay una sesión activa.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - user
+                properties:
+                  user:
+                    $ref: "#/components/schemas/UsuarioSesion"
+              example:
+                user:
+                  id: 2
+                  name: Ana Lectora
+                  email: ana.lectora@example.com
+                  role: user
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/profile:
+    put:
+      tags:
+        - Autenticación
+      operationId: updateProfile
+      summary: Actualizar el perfil propio
+      description: |
+        Actualiza solo `name` y `avatar_url`; el body debe incluir al menos uno.
+        `email` y `role` no se pueden cambiar desde este endpoint. Requiere
+        sesión y token CSRF. La sesión se refresca con el nuevo nombre.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PerfilActualizar"
+            example:
+              name: Ana Lectora
+              avatar_url: https://images.example.com/avatares/ana.jpg
+      responses:
+        "200":
+          description: Perfil actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - user
+                properties:
+                  message:
+                    type: string
+                    const: Perfil actualizado
+                  user:
+                    $ref: "#/components/schemas/Usuario"
+              example:
+                message: Perfil actualizado
+                user:
+                  id: 2
+                  name: Ana Lectora
+                  email: ana.lectora@example.com
+                  role: user
+                  avatar_url: https://images.example.com/avatares/ana.jpg
+                  created_at: "2026-01-10T09:30:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/google/status:
+    get:
+      tags:
+        - Autenticación
+      operationId: getGoogleStatus
+      summary: Consultar si Google OAuth está configurado
+      description: |
+        Indica si existen `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en el
+        entorno. No inicia el flujo ni exige sesión.
+      security: []
+      responses:
+        "200":
+          description: Estado de la configuración de Google OAuth.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - configured
+                properties:
+                  configured:
+                    type: boolean
+                    example: true
+              example:
+                configured: true
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/google:
+    get:
+      tags:
+        - Autenticación
+      operationId: startGoogleOAuth
+      summary: Iniciar el flujo de Google OAuth
+      description: |
+        Redirige a la pantalla de consentimiento de Google con los scopes
+        `profile` y `email`. Si las credenciales no están configuradas responde
+        `503` con un mensaje explicativo. Requiere abrirse en un navegador.
+      security: []
+      responses:
+        "302":
+          description: Redirección a Google para autenticarse.
+          headers:
+            Location:
+              description: URL de autorización de Google.
+              schema:
+                type: string
+                format: uri
+              example: https://accounts.google.com/o/oauth2/v2/auth?client_id=...&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fapi%2Fauth%2Fgoogle%2Fcallback&response_type=code&scope=profile%20email
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+        "503":
+          $ref: "#/components/responses/ServicioNoDisponible"
+
+  /api/auth/google/callback:
+    get:
+      tags:
+        - Autenticación
+      operationId: googleOAuthCallback
+      summary: Retorno del flujo de Google OAuth
+      description: |
+        Google redirige aquí tras el consentimiento. Si la autenticación es
+        correcta se guarda el usuario en la sesión y se redirige a
+        `/dashboard.html`; si falla, a `/login.html?error=google`. No exige
+        CSRF porque es una navegación GET de Google.
+      security: []
+      responses:
+        "302":
+          description: Redirección al panel o al login con error.
+          headers:
+            Location:
+              description: Destino posterior al callback.
+              schema:
+                type: string
+              examples:
+                exito:
+                  value: /dashboard.html
+                error:
+                  value: /login.html?error=google
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/books:
+    get:
+      tags:
+        - Libros
+      operationId: listBooks
+      summary: Listar libros con paginación
+      description: |
+        Devuelve la página actual del catálogo del usuario autenticado. Los
+        administradores pueden pedir todos los libros con `all=true`, caso en
+        el que `meta.page` vale 1 y `meta.limit` es el total de filas.
+
+        La búsqueda (`q`) no distingue mayúsculas y busca en título y autor;
+        los caracteres `%`, `_` y `\` se interpretan literalmente. El orden se
+        resuelve contra una lista blanca de columnas.
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/Busqueda"
+        - $ref: "#/components/parameters/Estado"
+        - $ref: "#/components/parameters/Orden"
+        - $ref: "#/components/parameters/Direccion"
+        - name: all
+          in: query
+          required: false
+          description: |
+            Solo para administradores. `true` devuelve todos los libros sin
+            paginar; para un usuario común se ignora.
+          schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+            default: "false"
+          example: "false"
+      responses:
+        "200":
+          description: Página de libros del usuario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaLibros"
+              example:
+                data:
+                  - id: 7
+                    user_id: 2
+                    title: Cien años de soledad
+                    author: Gabriel García Márquez
+                    genre: Ficción
+                    status: leyendo
+                    rating: 4
+                    notes: Relectura del primer capítulo; me quedé en la página 48.
+                    cover_url: https://covers.example.com/cien-anos-de-soledad.jpg
+                    created_at: "2026-01-15T12:00:00.000Z"
+                    updated_at: "2026-01-20T18:30:00.000Z"
+                    owner_name: Ana Lectora
+                  - id: 8
+                    user_id: 2
+                    title: Rayuela
+                    author: Julio Cortázar
+                    genre: Ficción
+                    status: por_leer
+                    rating: 0
+                    notes: ""
+                    cover_url: ""
+                    created_at: "2026-01-18T10:00:00.000Z"
+                    updated_at: "2026-01-18T10:00:00.000Z"
+                    owner_name: Ana Lectora
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 2
+                  totalPages: 1
+                books:
+                  - id: 7
+                    user_id: 2
+                    title: Cien años de soledad
+                    author: Gabriel García Márquez
+                    genre: Ficción
+                    status: leyendo
+                    rating: 4
+                    notes: Relectura del primer capítulo; me quedé en la página 48.
+                    cover_url: https://covers.example.com/cien-anos-de-soledad.jpg
+                    created_at: "2026-01-15T12:00:00.000Z"
+                    updated_at: "2026-01-20T18:30:00.000Z"
+                    owner_name: Ana Lectora
+                  - id: 8
+                    user_id: 2
+                    title: Rayuela
+                    author: Julio Cortázar
+                    genre: Ficción
+                    status: por_leer
+                    rating: 0
+                    notes: ""
+                    cover_url: ""
+                    created_at: "2026-01-18T10:00:00.000Z"
+                    updated_at: "2026-01-18T10:00:00.000Z"
+                    owner_name: Ana Lectora
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    post:
+      tags:
+        - Libros
+      operationId: createBook
+      summary: Agregar un libro
+      description: |
+        Crea un libro para el usuario de la sesión; `user_id` siempre sale de
+        la sesión y, si viene en el body, se descarta. Requiere sesión y token
+        CSRF. El limitador de escrituras admite 60 operaciones cada 15 minutos.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LibroCrear"
+            example:
+              title: El amor en los tiempos del cólera
+              author: Gabriel García Márquez
+              genre: Ficción
+              status: por_leer
+              rating: 0
+              notes: Pendiente para el club de lectura de marzo.
+              cover_url: https://covers.example.com/amor-tiempos-colera.jpg
+      responses:
+        "201":
+          description: Libro creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - book
+                properties:
+                  message:
+                    type: string
+                    const: Libro agregado
+                  book:
+                    $ref: "#/components/schemas/Libro"
+              example:
+                message: Libro agregado
+                book:
+                  id: 9
+                  user_id: 2
+                  title: El amor en los tiempos del cólera
+                  author: Gabriel García Márquez
+                  genre: Ficción
+                  status: por_leer
+                  rating: 0
+                  notes: Pendiente para el club de lectura de marzo.
+                  cover_url: https://covers.example.com/amor-tiempos-colera.jpg
+                  created_at: "2026-01-22T14:10:00.000Z"
+                  updated_at: "2026-01-22T14:10:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/books/search:
+    get:
+      tags:
+        - Libros
+      operationId: searchBooks
+      summary: Buscar libros por título o autor
+      description: |
+        Es el mismo listado de `GET /api/books` restringido con `q`. Si `q`
+        falta o queda vacío, responde `data: []` y `meta.total: 0`. Acepta la
+        misma paginación, filtro por estado y orden.
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/Busqueda"
+        - $ref: "#/components/parameters/Estado"
+        - $ref: "#/components/parameters/Orden"
+        - $ref: "#/components/parameters/Direccion"
+      responses:
+        "200":
+          description: Página de resultados de la búsqueda.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaLibros"
+              example:
+                data:
+                  - id: 7
+                    user_id: 2
+                    title: Cien años de soledad
+                    author: Gabriel García Márquez
+                    genre: Ficción
+                    status: leyendo
+                    rating: 4
+                    notes: Relectura del primer capítulo; me quedé en la página 48.
+                    cover_url: https://covers.example.com/cien-anos-de-soledad.jpg
+                    created_at: "2026-01-15T12:00:00.000Z"
+                    updated_at: "2026-01-20T18:30:00.000Z"
+                    owner_name: Ana Lectora
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 1
+                  totalPages: 1
+                books:
+                  - id: 7
+                    user_id: 2
+                    title: Cien años de soledad
+                    author: Gabriel García Márquez
+                    genre: Ficción
+                    status: leyendo
+                    rating: 4
+                    notes: Relectura del primer capítulo; me quedé en la página 48.
+                    cover_url: https://covers.example.com/cien-anos-de-soledad.jpg
+                    created_at: "2026-01-15T12:00:00.000Z"
+                    updated_at: "2026-01-20T18:30:00.000Z"
+                    owner_name: Ana Lectora
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/books/stats:
+    get:
+      tags:
+        - Libros
+      operationId: getBookStats
+      summary: Resumen de lectura del usuario
+      description: |
+        Devuelve los totales por estado y el promedio de calificaciones del
+        usuario autenticado, calculados en una sola consulta. `promedio_rating`
+        es una cadena con un decimal y vale `"0.0"` si no hay libros
+        calificados.
+      responses:
+        "200":
+          description: Estadísticas del catálogo propio.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - stats
+                properties:
+                  stats:
+                    $ref: "#/components/schemas/EstadisticasLibros"
+              example:
+                stats:
+                  total: 30
+                  leidos: 10
+                  leyendo: 5
+                  por_leer: 12
+                  abandonados: 3
+                  promedio_rating: "4.2"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/books/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdLibro"
+    get:
+      tags:
+        - Libros
+      operationId: getBookById
+      summary: Obtener un libro
+      description: |
+        Devuelve el libro si pertenece al usuario o si quien consulta es
+        administrador. Si no existe o es de otra persona responde `404` para no
+        revelar su existencia.
+      responses:
+        "200":
+          description: Libro encontrado y accesible.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - book
+                properties:
+                  book:
+                    $ref: "#/components/schemas/LibroConPropietario"
+              example:
+                book:
+                  id: 7
+                  user_id: 2
+                  title: Cien años de soledad
+                  author: Gabriel García Márquez
+                  genre: Ficción
+                  status: leyendo
+                  rating: 4
+                  notes: Relectura del primer capítulo; me quedé en la página 48.
+                  cover_url: https://covers.example.com/cien-anos-de-soledad.jpg
+                  created_at: "2026-01-15T12:00:00.000Z"
+                  updated_at: "2026-01-20T18:30:00.000Z"
+                  owner_name: Ana Lectora
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    put:
+      tags:
+        - Libros
+      operationId: updateBook
+      summary: Actualizar un libro
+      description: |
+        Actualización parcial: solo cambia los campos enviados y actualiza
+        `updated_at`. El body debe incluir al menos un campo. Requiere ser
+        propietario o administrador; un libro inexistente o ajeno responde
+        `404`. Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LibroActualizar"
+            example:
+              status: leido
+              rating: 5
+              notes: Terminado; el final justifica la relectura.
+      responses:
+        "200":
+          description: Libro actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - book
+                properties:
+                  message:
+                    type: string
+                    const: Libro actualizado
+                  book:
+                    $ref: "#/components/schemas/Libro"
+              example:
+                message: Libro actualizado
+                book:
+                  id: 7
+                  user_id: 2
+                  title: Cien años de soledad
+                  author: Gabriel García Márquez
+                  genre: Ficción
+                  status: leido
+                  rating: 5
+                  notes: Terminado; el final justifica la relectura.
+                  cover_url: https://covers.example.com/cien-anos-de-soledad.jpg
+                  created_at: "2026-01-15T12:00:00.000Z"
+                  updated_at: "2026-02-01T09:00:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    delete:
+      tags:
+        - Libros
+      operationId: deleteBook
+      summary: Eliminar un libro
+      description: |
+        Elimina el libro si es del usuario, o cualquiera si quien pide es
+        administrador. Un libro inexistente o ajeno responde `404`. Requiere
+        token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Libro eliminado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                properties:
+                  message:
+                    type: string
+                    const: Libro eliminado
+              example:
+                message: Libro eliminado
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/users:
+    get:
+      tags:
+        - Usuarios
+      operationId: listUsers
+      summary: Listar usuarios
+      description: |
+        Listado paginado de cuentas con búsqueda por nombre o email y filtro
+        por rol. Requiere rol `admin`: sin sesión responde `401` y con rol
+        insuficiente `403`.
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/Busqueda"
+        - $ref: "#/components/parameters/RolFiltro"
+      responses:
+        "200":
+          description: Página de usuarios.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaUsuarios"
+              example:
+                data:
+                  - id: 1
+                    name: Marta Administradora
+                    email: marta.admin@example.com
+                    role: admin
+                    avatar_url: ""
+                    created_at: "2026-01-05T08:00:00.000Z"
+                  - id: 2
+                    name: Ana Lectora
+                    email: ana.lectora@example.com
+                    role: user
+                    avatar_url: https://images.example.com/avatares/ana.jpg
+                    created_at: "2026-01-10T09:30:00.000Z"
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 2
+                  totalPages: 1
+                users:
+                  - id: 1
+                    name: Marta Administradora
+                    email: marta.admin@example.com
+                    role: admin
+                    avatar_url: ""
+                    created_at: "2026-01-05T08:00:00.000Z"
+                  - id: 2
+                    name: Ana Lectora
+                    email: ana.lectora@example.com
+                    role: user
+                    avatar_url: https://images.example.com/avatares/ana.jpg
+                    created_at: "2026-01-10T09:30:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/users/{id}/role:
+    parameters:
+      - $ref: "#/components/parameters/IdUsuario"
+    put:
+      tags:
+        - Usuarios
+      operationId: updateUserRole
+      summary: Cambiar el rol de un usuario
+      description: |
+        Actualiza el rol a `user`, `admin` o `visitante`. Requiere rol `admin`
+        y token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RolActualizar"
+            example:
+              role: admin
+      responses:
+        "200":
+          description: Rol actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - user
+                properties:
+                  message:
+                    type: string
+                    const: Rol actualizado
+                  user:
+                    $ref: "#/components/schemas/UsuarioSesion"
+              example:
+                message: Rol actualizado
+                user:
+                  id: 3
+                  name: Bruno Lector
+                  email: bruno.lector@example.com
+                  role: admin
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdUsuario"
+    delete:
+      tags:
+        - Usuarios
+      operationId: deleteUser
+      summary: Eliminar un usuario
+      description: |
+        Elimina una cuenta; sus libros se eliminan en cascada. Un administrador
+        no puede eliminarse a sí mismo (`400`). Requiere rol `admin` y token
+        CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        "200":
+          description: Usuario eliminado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                properties:
+                  message:
+                    type: string
+                    const: Usuario eliminado
+              example:
+                message: Usuario eliminado
+        "400":
+          description: El id no es válido o se intentó borrar la propia cuenta.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              examples:
+                idInvalido:
+                  value:
+                    error: Datos inválidos
+                    detalles:
+                      - campo: id
+                        mensaje: El id debe ser mayor que cero
+                propioUsuario:
+                  value:
+                    error: No puedes eliminar tu propio usuario
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/csrf-token:
+    get:
+      tags:
+        - Autenticación
+      operationId: getCsrfToken
+      summary: Obtener un token CSRF
+      description: |
+        Genera un token CSRF de doble envío, deja la cookie `lm.csrf` y
+        devuelve el valor en el cuerpo. Hay que repetirlo en la cabecera
+        `x-csrf-token` en cada `POST`, `PUT` o `DELETE`. La respuesta se marca
+        como no cacheable. No exige sesión ni token previo.
+      security: []
+      responses:
+        "200":
+          description: Token generado y cookie `lm.csrf` actualizada.
+          headers:
+            Set-Cookie:
+              description: Cookie `lm.csrf` con el material de doble envío.
+              schema:
+                type: string
+              example: lm.csrf=abc123; Path=/; HttpOnly; SameSite=Lax
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - csrfToken
+                properties:
+                  csrfToken:
+                    type: string
+                    description: Token que debe viajar en `x-csrf-token`.
+                    example: 3d8f5a2c9e1b4f7a6c0d3e8b5a2f9c1d
+              example:
+                csrfToken: 3d8f5a2c9e1b4f7a6c0d3e8b5a2f9c1d
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/docs:
+    get:
+      tags:
+        - Documentación
+      operationId: getApiDocs
+      summary: Abrir la documentación interactiva
+      description: |
+        Sirve la UI de Swagger con esta especificación y los recursos estáticos
+        de `swagger-ui-dist`. Está montada antes del limitador global, por lo
+        que no consume el cupo de peticiones. También se puede abrir con barra
+        final: `/api/docs/`.
+      security: []
+      responses:
+        "200":
+          description: Documento HTML de Swagger UI.
+          content:
+            text/html:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/docs.json:
+    get:
+      tags:
+        - Documentación
+      operationId: getApiDocsJson
+      summary: Descargar la especificación en JSON
+      description: |
+        Devuelve el contenido de `docs/openapi.yaml` ya parseado como JSON, útil
+        para herramientas, validadores o clientes generados. Está excluido del
+        limitador global.
+      security: []
+      responses:
+        "200":
+          description: Especificación OpenAPI completa en JSON.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Documento OpenAPI 3.1.
+                additionalProperties: true
+              example:
+                openapi: 3.1.0
+                info:
+                  title: Librería Magna API
+                  version: 1.0.0
+                servers:
+                  - url: http://localhost:3000
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: lm.sid
+      description: |
+        Sesión de Express en la cookie `lm.sid` (HttpOnly, SameSite=Lax). Se
+        obtiene al registrarse, iniciar sesión o completar Google OAuth. En
+        producción la cookie es `Secure`; el cliente debe usar HTTPS y enviar
+        credenciales desde el mismo origen.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: x-csrf-token
+      description: |
+        Token CSRF de doble envío. Se obtiene en `GET /api/csrf-token` junto con
+        la cookie `lm.csrf` y es obligatorio en `POST`, `PUT` y `DELETE`. La UI
+        de Swagger lo solicita y lo inyecta automáticamente.
+  parameters:
+    Pagina:
+      name: page
+      in: query
+      required: false
+      description: Número de página, empezando en 1.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 1000000
+        default: 1
+      example: 2
+    Limite:
+      name: limit
+      in: query
+      required: false
+      description: Cantidad de filas por página. El máximo real es 100.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+    Busqueda:
+      name: q
+      in: query
+      required: false
+      description: |
+        Texto de búsqueda. En libros busca en título y autor; en usuarios, en
+        nombre y email. No distingue mayúsculas y admite hasta 100 caracteres.
+      schema:
+        type: string
+        maxLength: 100
+      example: garcía
+    Estado:
+      name: status
+      in: query
+      required: false
+      description: Filtra por estado de lectura.
+      schema:
+        $ref: "#/components/schemas/EstadoLectura"
+      example: leyendo
+    Orden:
+      name: sort
+      in: query
+      required: false
+      description: Columna de ordenamiento.
+      schema:
+        type: string
+        enum:
+          - updated_at
+          - title
+          - author
+          - rating
+        default: updated_at
+      example: updated_at
+    Direccion:
+      name: order
+      in: query
+      required: false
+      description: Sentido del ordenamiento.
+      schema:
+        type: string
+        enum:
+          - asc
+          - desc
+        default: desc
+      example: desc
+    RolFiltro:
+      name: role
+      in: query
+      required: false
+      description: Filtra usuarios por rol.
+      schema:
+        $ref: "#/components/schemas/Rol"
+      example: user
+    IdLibro:
+      name: id
+      in: path
+      required: true
+      description: Identificador entero positivo del libro.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 7
+    IdUsuario:
+      name: id
+      in: path
+      required: true
+      description: Identificador entero positivo del usuario.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 3
+  schemas:
+    Rol:
+      type: string
+      description: Rol de autorización de una cuenta.
+      enum:
+        - user
+        - admin
+        - visitante
+      example: user
+    EstadoLectura:
+      type: string
+      description: Estado de lectura de un libro.
+      enum:
+        - por_leer
+        - leyendo
+        - leido
+        - abandonado
+      example: leyendo
+    Genero:
+      type: string
+      description: Género literario del catálogo de la interfaz.
+      enum:
+        - General
+        - Ficción
+        - No ficción
+        - Fantasía
+        - Ciencia ficción
+        - Romance
+        - Terror
+        - Misterio
+        - Historia
+        - Biografía
+        - Ciencia
+        - Tecnología
+        - Autoayuda
+        - Poesía
+        - Cómic
+        - Otro
+      example: Ficción
+    Libro:
+      type: object
+      description: |
+        Libro del catálogo tal como lo devuelven el alta y la edición. Los
+        listados y el detalle agregan `owner_name` (ver `LibroConPropietario`).
+      required:
+        - id
+        - user_id
+        - title
+        - author
+        - genre
+        - status
+        - rating
+        - notes
+        - cover_url
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 7
+        user_id:
+          type: integer
+          format: int64
+          description: Dueño del libro; sale siempre de la sesión al crear.
+          example: 2
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: Cien años de soledad
+        author:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Gabriel García Márquez
+        genre:
+          $ref: "#/components/schemas/Genero"
+        status:
+          $ref: "#/components/schemas/EstadoLectura"
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+          description: Calificación entera; 0 significa sin calificar.
+          example: 4
+        notes:
+          type: string
+          maxLength: 2000
+          description: Nota personal; cadena vacía si no hay.
+          example: Relectura del primer capítulo; me quedé en la página 48.
+        cover_url:
+          type: string
+          maxLength: 500
+          description: URL http(s) de la portada o cadena vacía.
+          example: https://covers.example.com/cien-anos-de-soledad.jpg
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-15T12:00:00.000Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-20T18:30:00.000Z"
+    LibroConPropietario:
+      allOf:
+        - $ref: "#/components/schemas/Libro"
+        - type: object
+          required:
+            - owner_name
+          properties:
+            owner_name:
+              type: string
+              description: Nombre visible del dueño del libro.
+              example: Ana Lectora
+    EstadisticasLibros:
+      type: object
+      required:
+        - total
+        - leidos
+        - leyendo
+        - por_leer
+        - abandonados
+        - promedio_rating
+      properties:
+        total:
+          type: integer
+          example: 30
+        leidos:
+          type: integer
+          example: 10
+        leyendo:
+          type: integer
+          example: 5
+        por_leer:
+          type: integer
+          example: 12
+        abandonados:
+          type: integer
+          example: 3
+        promedio_rating:
+          type: string
+          description: Promedio con un decimal; "0.0" si no hay calificaciones.
+          example: "4.2"
+    UsuarioSesion:
+      type: object
+      description: Usuario tal como se guarda en la sesión y se devuelve al autenticarse.
+      required:
+        - id
+        - name
+        - email
+        - role
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 2
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: Ana Lectora
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: ana.lectora@example.com
+        role:
+          $ref: "#/components/schemas/Rol"
+    Usuario:
+      type: object
+      description: Cuenta completa que devuelven el perfil y el listado de administración.
+      required:
+        - id
+        - name
+        - email
+        - role
+        - avatar_url
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 2
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: Ana Lectora
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: ana.lectora@example.com
+        role:
+          $ref: "#/components/schemas/Rol"
+        avatar_url:
+          type: string
+          maxLength: 500
+          description: URL http(s) del avatar o cadena vacía.
+          example: https://images.example.com/avatares/ana.jpg
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-10T09:30:00.000Z"
+    MetaPaginacion:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+        - totalPages
+      properties:
+        page:
+          type: integer
+          description: Página devuelta; siempre 1 cuando `all=true`.
+          example: 1
+        limit:
+          type: integer
+          description: Filas por página solicitadas.
+          example: 20
+        total:
+          type: integer
+          description: Total de filas que cumplen los filtros.
+          example: 2
+        totalPages:
+          type: integer
+          description: |
+            `ceil(total / limit)`; vale 0 si no hay filas. Con `all=true` vale 1
+            si hay al menos un libro.
+          example: 1
+    PaginaLibros:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/LibroConPropietario"
+        meta:
+          $ref: "#/components/schemas/MetaPaginacion"
+        books:
+          type: array
+          description: |
+            Alias de compatibilidad con la misma página que `data`. No debe
+            usarse para calcular totales.
+          items:
+            $ref: "#/components/schemas/LibroConPropietario"
+    PaginaUsuarios:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Usuario"
+        meta:
+          $ref: "#/components/schemas/MetaPaginacion"
+        users:
+          type: array
+          description: |
+            Alias de compatibilidad con la misma página que `data`. No debe
+            usarse para calcular totales.
+          items:
+            $ref: "#/components/schemas/Usuario"
+    RegistroUsuario:
+      type: object
+      required:
+        - name
+        - email
+        - password
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+          description: Se recorta antes de guardar.
+          example: Ana Lectora
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Se normaliza a minúsculas.
+          example: ana.lectora@example.com
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          pattern: "^(?=.*[A-Za-z])(?=.*[0-9]).+$"
+          description: Entre 8 y 72 caracteres, con al menos una letra y un número.
+          example: lectura2026
+        confirmPassword:
+          type: string
+          maxLength: 72
+          description: Opcional; si se envía debe coincidir con `password`.
+          example: lectura2026
+    Login:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: ana.lectora@example.com
+        password:
+          type: string
+          minLength: 1
+          example: lectura2026
+    PerfilActualizar:
+      type: object
+      minProperties: 1
+      description: Al menos un campo; los campos no enviados conservan su valor.
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: Ana Lectora
+        avatar_url:
+          type: string
+          maxLength: 500
+          description: URL http(s) válida o cadena vacía.
+          example: https://images.example.com/avatares/ana.jpg
+    LibroCrear:
+      type: object
+      required:
+        - title
+        - author
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: El amor en los tiempos del cólera
+        author:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Gabriel García Márquez
+        genre:
+          $ref: "#/components/schemas/Genero"
+        status:
+          $ref: "#/components/schemas/EstadoLectura"
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+          default: 0
+          example: 0
+        notes:
+          type: string
+          maxLength: 2000
+          default: ""
+          example: Pendiente para el club de lectura de marzo.
+        cover_url:
+          type: string
+          maxLength: 500
+          default: ""
+          description: URL http(s) de la portada o cadena vacía.
+          example: https://covers.example.com/amor-tiempos-colera.jpg
+    LibroActualizar:
+      type: object
+      minProperties: 1
+      description: Subconjunto de los campos de un libro; al menos uno.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: Cien años de soledad
+        author:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Gabriel García Márquez
+        genre:
+          $ref: "#/components/schemas/Genero"
+        status:
+          $ref: "#/components/schemas/EstadoLectura"
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+          example: 5
+        notes:
+          type: string
+          maxLength: 2000
+          example: Terminado; el final justifica la relectura.
+        cover_url:
+          type: string
+          maxLength: 500
+          description: URL http(s) de la portada o cadena vacía.
+          example: https://covers.example.com/cien-anos-de-soledad.jpg
+    RolActualizar:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          $ref: "#/components/schemas/Rol"
+    ErrorValidacion:
+      type: object
+      required:
+        - error
+        - detalles
+      properties:
+        error:
+          type: string
+          const: Datos inválidos
+          example: Datos inválidos
+        detalles:
+          type: array
+          description: Un detalle por cada regla incumplida.
+          items:
+            type: object
+            required:
+              - campo
+              - mensaje
+            properties:
+              campo:
+                type: string
+                description: Ruta del campo inválido; `cuerpo` si es el body completo.
+                example: page
+              mensaje:
+                type: string
+                example: page debe ser mayor o igual a 1
+        requestId:
+          type:
+            - string
+            - "null"
+          description: Identificador de correlación del request si está disponible.
+          example: 8f14e45f-ceea-4b0a-9c3c-2a1c3d4e5f60
+    RespuestaError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          example: Libro no encontrado
+        detalles:
+          type: array
+          description: Solo en errores de validación.
+          items:
+            type: object
+            required:
+              - campo
+              - mensaje
+            properties:
+              campo:
+                type: string
+                example: title
+              mensaje:
+                type: string
+                example: El título es obligatorio
+        requestId:
+          type:
+            - string
+            - "null"
+          description: Identificador de correlación del request si está disponible.
+          example: null
+  responses:
+    NoAutorizado:
+      description: |
+        No hay una sesión activa. El mensaje exacto depende del middleware:
+        `Debes iniciar sesión para acceder` en las rutas de datos,
+        `No hay sesión activa` en `/api/auth/me` y `Debes iniciar sesión` en
+        las rutas de administración.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          examples:
+            rutaProtegida:
+              value:
+                error: Debes iniciar sesión para acceder
+                requestId: null
+            sesionInexistente:
+              value:
+                error: No hay sesión activa
+                requestId: null
+            panelAdmin:
+              value:
+                error: Debes iniciar sesión
+                requestId: null
+    Prohibido:
+      description: |
+        La sesión existe, pero el rol no alcanza para la operación. En las
+        mutaciones de administración también se usa cuando falta el token CSRF
+        o no coincide con la cookie `lm.csrf`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          examples:
+            rolInsuficiente:
+              value:
+                error: Acceso solo para administradores
+                requestId: null
+            csrfInvalido:
+              value:
+                error: Token CSRF inválido o ausente
+                requestId: null
+    NoEncontrado:
+      description: |
+        El recurso no existe. También se usa cuando existe pero pertenece a otra
+        persona, para no revelar su existencia. El mensaje distingue libros de
+        usuarios.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          examples:
+            libro:
+              value:
+                error: Libro no encontrado
+                requestId: null
+            usuario:
+              value:
+                error: Usuario no encontrado
+                requestId: null
+    DemasiadasPeticiones:
+      description: |
+        Se superó un limitador de peticiones. El mensaje cambia según el
+        limitador: global (300/15 min), login (5 intentos fallidos/15 min),
+        registro (10/hora) o escrituras de libros (60/15 min).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          example:
+            error: Demasiadas solicitudes desde esta dirección. Esperá unos minutos e intentá de nuevo.
+            requestId: null
+    Validacion:
+      description: Los datos de entrada no cumplen el esquema de validación.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorValidacion"
+          example:
+            error: Datos inválidos
+            detalles:
+              - campo: limit
+                mensaje: limit debe estar entre 1 y 100
+              - campo: status
+                mensaje: "El estado debe ser uno de: por_leer, leyendo, leido, abandonado"
+    CsrfInvalido:
+      description: Falta el token CSRF o no coincide con la cookie `lm.csrf`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          example:
+            error: Token CSRF inválido o ausente
+            requestId: null
+    Conflicto:
+      description: El recurso ya existe (por ejemplo, el email ya está registrado).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          example:
+            error: Ese correo ya está registrado
+            requestId: null
+    ErrorInterno:
+      description: |
+        Error no controlado. En producción el mensaje interno se oculta y queda
+        en los logs con el `requestId` de la respuesta.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          example:
+            error: Error interno del servidor
+            requestId: null
+    ServicioNoDisponible:
+      description: Google OAuth no está configurado en el servidor.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RespuestaError"
+          example:
+            error: Google Login no está configurado. Agrega GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET al archivo .env
+            requestId: null

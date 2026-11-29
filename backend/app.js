@@ -39,6 +39,7 @@ const { notFound } = require('./middleware/notFound');
 const authRoutes = require('./routes/authRoutes');
 const bookRoutes = require('./routes/bookRoutes');
 const userRoutes = require('./routes/userRoutes');
+const docsRoutes = require('./routes/docsRoutes');
 
 const app = express();
 
@@ -50,6 +51,10 @@ app.use(cookieParserMiddleware);
 
 // ---------- 2. Logs y requestId ----------
 app.use(requestLogger);
+
+// Documentación antes del límite global: la UI y sus recursos estáticos no
+// consumen el cupo de 300 peticiones cada 15 minutos.
+app.use('/api', docsRoutes);
 
 // ---------- 3. Límite global ----------
 app.use(globalLimiter);
