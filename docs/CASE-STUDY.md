@@ -7,7 +7,7 @@ the parts that held up, and the debt that is still visible in the code.
 
 - Repository: [Librería Magna](../README.en.md) · Spanish README: [README.md](../README.md)
 - Stack: Node.js 22, Express 4, PostgreSQL 16, vanilla HTML/CSS/JS, Docker Compose
-- Tests: 179 cases (144 database-free, 35 PostgreSQL integration)
+- Tests: 201 cases (156 database-free, 45 PostgreSQL integration)
 
 ## 1. Problem and constraints
 
@@ -241,7 +241,7 @@ The CSP debt described in earlier revisions is closed: `middleware/security.js`
 declares only `'self'` (plus `data:` for images) and Swagger UI has its own
 scoped policy, so the browser loads no CDN assets.
 
-## 6. Testing: 179 cases, three layers
+## 6. Testing: 201 cases, three layers
 
 The suite uses `node:test` and `node:assert/strict`. There is no Jest, Vitest or
 Supertest runner dependency for the unit layer; Supertest is used only as an HTTP
@@ -249,16 +249,16 @@ driver.
 
 | Layer       | Location                    | Count | Database                 |
 | ----------- | --------------------------- | ----: | ------------------------ |
-| Unit        | `backend/test/unit/`        |   131 | None; fake pool          |
+| Unit        | `backend/test/unit/`        |   143 | None; fake pool          |
 | HTTP        | `backend/test/http.test.js` |    10 | None; in-process Express |
-| Integration | `backend/test/integration/` |    35 | Real PostgreSQL 16       |
+| Integration | `backend/test/integration/` |    45 | Real PostgreSQL 16       |
 
-`npm test` reports **179 tests: 144 passing and 35 skipped** when
-`TEST_DATABASE_URL` is absent. The 144 passing count includes three support files
+`npm test` reports **201 tests: 156 passing and 45 skipped** when
+`TEST_DATABASE_URL` is absent. The 156 passing count includes three support files
 that `node --test` counts as passing files even though they declare no cases; the
-real assertions are 131 unit + 10 HTTP. That distinction is documented in
-`docs/PRUEBAS.md` precisely because "144 tests" would otherwise overstate the unit
-suite. With `TEST_DATABASE_URL` against PostgreSQL 16 all 179 tests run and pass.
+real assertions are 143 unit + 10 HTTP. That distinction is documented in
+`docs/PRUEBAS.md` precisely because "156 tests" would otherwise overstate the unit
+suite. With `TEST_DATABASE_URL` against PostgreSQL 16 all 201 tests run and pass.
 
 ### 6.1 Making the database optional
 
@@ -298,12 +298,16 @@ message and the run stays green.
   `requireAuth`/`requireAdmin` with live PostgreSQL revalidation, `validate` with
   body/query/params, query replacement, the production error handler, and
   configuration failures without leaking secrets.
-- **Operational:** 9 tests cover `/api/ready` (200/503), `/api/metrics`
-  authentication and content, and the OpenAPI contract between Express and the spec.
+- **Operational:** 10 tests cover `/api/ready` (200/503), `/api/metrics`
+  authentication (including immediate rejection after a role downgrade) and
+  content, and the OpenAPI contract between Express and the spec.
+- **Security hardening:** 11 HTTP tests with a fake pool cover injection payloads
+  in `sort`/`order`/`status`/`q`/`role`, mass assignment in registration and
+  profile, prototype pollution, the 100 KB body cap and Helmet headers.
 - **HTTP:** 10 tests cover health without a database, same-origin assets, rejection
   of private API access, early registration validation, strict CSP, Swagger CSP,
   export/import without a session and the dashboard/admin containers.
-- **Integration:** 35 tests cover registration and login sessions, session-id
+- **Integration:** 45 tests cover registration and login sessions, session-id
   regeneration, immediate role downgrade, account deletion, user column limits,
   cross-user 404s, CRUD, pagination, search and stats against a real PostgreSQL,
   plus Helmet headers, CSRF, audit events and a 429 rate-limit case.
@@ -317,13 +321,13 @@ command instead of being a by-product of the report.
 
 The GitHub Actions pipeline runs lint, a Node 22/24 matrix with coverage, the
 PostgreSQL integration suite and the Docker image build. CodeQL runs on pushes,
-pull requests and a weekly schedule. The integration job is what keeps those 35
+pull requests and a weekly schedule. The integration job is what keeps those 45
 tests from silently rotting.
 
 ## 7. Trade-offs and lessons
 
 1. **Layering pays for itself in tests, not in diagrams.** The fake pool and the
-   controller/service split are what make 100 database-free assertions possible. A
+   controller/service split are what make 150 database-free assertions possible. A
    controller that ran SQL would have forced every test to boot PostgreSQL.
 2. **Raw SQL is a design choice, not a shortcut.** Parameterized queries, whitelists
    and explicit ownership predicates are easier to audit than generated SQL. The
@@ -357,7 +361,7 @@ The order follows risk, not novelty:
 # From the repository root
 cd backend
 npm ci
-npm test                     # 179 tests, 35 skipped without a database
+npm test                     # 201 tests, 45 skipped without a database
 npm run test:coverage        # c8 report with blocking thresholds
 npm run lint
 npm run format:check

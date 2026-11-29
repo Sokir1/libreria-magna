@@ -12,21 +12,21 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | HTTP | `backend/test/http.test.js` | No | Arranque de Express, estáticos, rutas privadas, validación temprana y CORS. |
 | Integración | `backend/test/integration/` | PostgreSQL 16 real | Sesión, CSRF, límites, permisos, CRUD y restricciones del motor. |
 
-`npm test` ejecuta las tres capas. Sin `TEST_DATABASE_URL`, las 35 pruebas de
+`npm test` ejecuta las tres capas. Sin `TEST_DATABASE_URL`, las 45 pruebas de
 integración se omiten y el resultado sigue en verde:
 
 ```text
-ℹ tests 179
-ℹ pass 144
+ℹ tests 201
+ℹ pass 156
 ℹ fail 0
-ℹ skipped 35
+ℹ skipped 45
 ```
 
-Los 144 casos que pasan son 141 pruebas reales (131 unitarias + 10 HTTP) y 3
+Los 156 casos que pasan son 153 pruebas reales (143 unitarias + 10 HTTP) y 3
 archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
 `test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
 no declaren casos propios. Con `TEST_DATABASE_URL` apuntando a PostgreSQL 16 se
-ejecutan las 179 pruebas: `pass 179`, `skipped 0`.
+ejecutan las 201 pruebas: `pass 201`, `skipped 0`.
 
 ## 2. Suite unitaria y HTTP
 
@@ -45,7 +45,8 @@ manejador de errores en producción arrancan procesos hijos aislados.
 | `test/unit/middleware.test.js` | 18 | `requireAuth`/`requireAdmin` (401/403/next), revalidación de usuario y rol en PostgreSQL, baja con destrucción de sesión, errores del pool, `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
 | `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
 | `test/unit/opsRoutes.test.js` | 7 | `/api/ready` con pool falso (200/503), autorización de `/api/metrics` por sesión admin o `METRICS_TOKEN`, y contenido de contadores e histogramas por ruta y estado. |
-| `test/unit/openapiContract.test.js` | 2 | Toda operación de `docs/openapi.yaml` existe en Express y toda ruta de la API está documentada, con excepciones explícitas para Swagger UI y los endpoints operativos pendientes de la ola 2. |
+| `test/unit/openapiContract.test.js` | 2 | Toda operación de `docs/openapi.yaml` existe en Express y toda ruta de la API está documentada, con una excepción explícita para Swagger UI, que se monta como middleware. |
+| `test/unit/securityHardening.test.js` | 11 | Endurecimiento OWASP sobre la API HTTP con pool falso: payloads de inyección en `sort`, `order`, `status`, `q` y `role` rechazados o parametrizados, `role`/`id`/`user_id` ignorados en registro y perfil, contaminación de prototipos, límite de 100 KB y cabeceras de helmet. |
 | `test/http.test.js` | 10 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base, ausencia de CORS para orígenes arbitrarios, CSP estricta sin CDN, Swagger UI con su política propia, export/import sin sesión y contenedores del dashboard y del panel admin. |
 | `test/helpers/fakePool.js` | — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`. |
 
@@ -107,24 +108,25 @@ pool.reset(); // limpia llamadas, cola y handler
 
 ## 5. Cobertura
 
-Comando y salida tomados de `npm run test:coverage` (c8, Node 24, sin
-`TEST_DATABASE_URL`), con umbrales bloqueantes:
+Comando y salida tomados de `npm run test:coverage` (c8, Node 24, con
+`TEST_DATABASE_URL` apuntando a PostgreSQL 16, igual que el CI), con umbrales
+bloqueantes:
 
 ```text
-services/   líneas  99.33 %   ramas 94.65 %   funciones 100.00 %
+services/   líneas  99.33 %   ramas 94.73 %   funciones 100.00 %
 schemas/    líneas  99.47 %   ramas 92.00 %   funciones 100.00 %
-middleware/ líneas  91.01 %   ramas 90.16 %   funciones  73.91 %
-lib/        líneas  95.84 %   ramas 80.39 %   funciones  94.11 %
-routes/     líneas  89.55 %   ramas 91.17 %   funciones  83.33 %
-global      líneas  85.33 %   ramas 86.47 %   funciones  75.00 %
+middleware/ líneas  97.19 %   ramas 90.90 %   funciones 100.00 %
+lib/        líneas  99.30 %   ramas 87.03 %   funciones  94.11 %
+routes/     líneas  90.00 %   ramas 91.66 %   funciones  87.50 %
+global      líneas  93.53 %   ramas 86.83 %   funciones  94.26 %
 ```
 
 | Directorio / archivo | % Líneas | % Ramas | % Funciones |
 | --- | ---: | ---: | ---: |
-| `services/` | 99.33 | 94.65 | 100.00 |
+| `services/` | 99.33 | 94.73 | 100.00 |
 | `services/auditService.js` | 100.00 | 95.45 | 100.00 |
 | `services/authService.js` | 100.00 | 100.00 | 100.00 |
-| `services/bookService.js` | 98.89 | 93.50 | 100.00 |
+| `services/bookService.js` | 98.89 | 93.67 | 100.00 |
 | `services/sql.js` | 100.00 | 83.33 | 100.00 |
 | `schemas/` | 99.47 | 92.00 | 100.00 |
 | `schemas/auth.js` | 100.00 | 100.00 | 100.00 |
@@ -132,16 +134,16 @@ global      líneas  85.33 %   ramas 86.47 %   funciones  75.00 %
 | `schemas/comunes.js` | 98.29 | 91.66 | 100.00 |
 | `schemas/index.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/users.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/` | 91.01 | 90.16 | 73.91 |
-| `middleware/auth.js` | 94.56 | 89.28 | 100.00 |
+| `middleware/` | 97.19 | 90.90 | 100.00 |
+| `middleware/auth.js` | 94.56 | 90.62 | 100.00 |
 | `middleware/validate.js` | 100.00 | 95.65 | 100.00 |
 | `middleware/security.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
-| `middleware/csrf.js` | 67.18 | 66.66 | 20.00 |
-| `middleware/notFound.js` | 53.84 | 100.00 | 0.00 |
-| `lib/` | 95.84 | 80.39 | 94.11 |
-| `lib/metrics.js` | 98.81 | 83.78 | 100.00 |
-| `routes/` | 89.55 | 91.17 | 83.33 |
+| `middleware/rateLimit.js` | 100.00 | 87.50 | 100.00 |
+| `middleware/csrf.js` | 92.18 | 88.88 | 100.00 |
+| `middleware/notFound.js` | 100.00 | 66.66 | 100.00 |
+| `lib/` | 99.30 | 87.03 | 94.11 |
+| `lib/metrics.js` | 98.81 | 87.17 | 100.00 |
+| `routes/` | 90.00 | 91.66 | 87.50 |
 | `routes/opsRoutes.js` | 100.00 | 100.00 | 100.00 |
 
 `npm run test:coverage` usa `c8 --check-coverage` y falla si no se alcanzan
@@ -150,16 +152,19 @@ umbrales por encima del baseline medido antes de este cambio (81,85 % de líneas
 sentencias, 86,03 % de ramas y 63,63 % de funciones), de modo que una regresión
 de cobertura rompe la verificación. El objetivo original de **≥ 70 % de líneas**
 en `services/`, `schemas/` y `middleware/` se sigue cumpliendo: 99,33 %, 99,47 %
-y 91,01 % respectivamente. `csrf.js` y `notFound.js` tienen cobertura de líneas
-baja porque su comportamiento depende de una petición HTTP real (cookies, cabecera
-CSRF, 404 de Express); se ejercitan en la suite de integración. `controllers/` y
-`config/` también se ejecutan sobre todo desde HTTP e integración, por lo que no
-entran en el objetivo mínimo de cobertura.
+y 97,19 % respectivamente. La medición requiere la suite completa: sin
+`TEST_DATABASE_URL`, las 45 pruebas de integración se omiten y la cobertura de
+ramas (85,50 %) queda por debajo del umbral de 86,05 %, así que el comando de
+cobertura necesita PostgreSQL igual que el CI. `middleware/csrf.js` conserva la
+cobertura de líneas más baja de `middleware/` (92,18 %) porque su camino real depende
+de cookies y cabeceras de una petición HTTP; `controllers/` y `config/` también se
+ejercitan sobre todo desde HTTP e integración, por lo que no entran en el objetivo
+mínimo de cobertura.
 
 ## 6. Qué cubre la suite de integración
 
 La suite de [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md) levanta PostgreSQL
-real y cubre 35 casos: registro, login, sesión, logout, perfil, CRUD de libros,
+real y cubre 45 casos: registro, login, sesión, logout, perfil, CRUD de libros,
 paginación con `search` y `scope=all`, aislamiento entre usuarios, 404 para
 recursos ajenos, estadísticas agregadas, exportación CSV/JSON con neutralización
 de fórmulas, importación transaccional, cabeceras de helmet, CSRF real en un

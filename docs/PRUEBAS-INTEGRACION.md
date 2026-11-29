@@ -55,14 +55,14 @@ Cada test se marca como omitido con el mensaje
 `npm test` sigue en verde y el runner informa `skipped` en lugar de `fail`:
 
 ```text
-ℹ tests 179
-ℹ pass 144
+ℹ tests 201
+ℹ pass 156
 ℹ fail 0
-ℹ skipped 35
+ℹ skipped 45
 ```
 
 Con `TEST_DATABASE_URL` configurada y PostgreSQL 16 en marcha, la misma ejecución
-informa `tests 179`, `pass 179`, `fail 0` y `skipped 0`.
+informa `tests 201`, `pass 201`, `fail 0` y `skipped 0`.
 
 ## Variables de entorno
 
@@ -81,7 +81,8 @@ informa `tests 179`, `pass 179`, `fail 0` y `skipped 0`.
 | `test/integration/books.test.js`    |     16 | Creación ignorando `user_id` del body, actualización parcial propia, paginación `{ data, meta }`, búsqueda `q`/`search`, filtro `status`, `scope=all` con `all=true` en desuso, aislamiento entre dos usuarios, 404 (no 403) para libros ajenos, borrado propio, stats agregadas, export CSV/JSON con neutralización de fórmulas, importación transaccional validada y `sort` inválido sin 500. |
 | `test/integration/security.test.js` |      5 | Cabeceras de helmet, rutas de admin (401/403/200), `POST` sin y con token CSRF con la configuración real, y 429 en el sexto login fallido.                                                                                                         |
 | `test/integration/sessionSecurity.test.js` | 5 | Regeneración del id al login, degradación de rol inmediata, destrucción de sesión al eliminar la cuenta, límites 120/254 de `users` y eventos de `audit_logs`.                                                                                    |
-| **Total**                           | **35** |                                                                                                                                                                                                                                                    |
+| `test/integration/booksLifecycle.test.js` | 10 | Ciclo crear → leer → leyendo → leido → borrar con calificación, aislamiento entre dueños, paginación sin repetidos ni faltantes, orden estable por calificación entre páginas, búsqueda con filtro de estado, rechazos de validación y de restricciones del motor comprobados con SQL directo. |
+| **Total**                           | **45** |                                                                                                                                                                                                                                                    |
 
 ### `test/support/db.js`
 
@@ -145,7 +146,7 @@ y, por lo tanto, sus contadores desde cero.
 - No se usan esperas arbitrarias: el arranque del hijo se resuelve por evento
   (línea `LISTO`), con un tope de 30 s para fallar con diagnóstico.
 - Las suites se ejecutan una por vez mediante el advisory lock; por eso la
-  duración total es la suma de los tres archivos.
+  duración total es la suma de los cuatro archivos.
 
 ## CI
 

@@ -25,6 +25,7 @@ const request = require('supertest');
 
 const app = require('../../app');
 const db = require('../../config/db');
+const authService = require('../../services/authService');
 const { crearFakePool } = require('../helpers/fakePool');
 
 const CLAVE = 'ClaveSegura123';
@@ -48,6 +49,18 @@ const ADMIN = {
   avatar_url: '',
   created_at: '2024-01-01T00:00:00.000Z',
 };
+
+// requireAuth/requireAdmin revalidan la cuenta contra PostgreSQL en cada
+// petición protegida (ADR 0007). Esta suite sustituye el pool entero, así que
+// resuelve esa revalidación con los dos usuarios de prueba en lugar de encolar
+// una consulta antes de cada petición. La consulta real a `users` se cubre en
+// middleware.test.js y en sessionSecurity.test.js; aquí el foco es la
+// inyección SQL y la asignación masiva.
+const USUARIOS_POR_ID = new Map([
+  [USUARIO.id, USUARIO],
+  [ADMIN.id, ADMIN],
+]);
+authService.findUserById = async (id) => USUARIOS_POR_ID.get(Number(id)) || null;
 
 let pool;
 let agente;
@@ -207,7 +220,8 @@ test('el registro ignora role, id y user_id aunque lleguen en el cuerpo', async 
   assert.equal(respuesta.status, 201, JSON.stringify(respuesta.body));
   assert.equal(respuesta.body.user.role, 'user');
   assert.equal(respuesta.body.user.id, 42);
-  assert.equal(pool.llamadas.length, 2);
+  // findUserByEmail, INSERT de users y auditoría de AUTH_REGISTER.
+  assert.equal(pool.llamadas.length, 3);
   exigirPrototipoLimpio();
 
   const insercion = pool.llamadas[1];
@@ -217,6 +231,10 @@ test('el registro ignora role, id y user_id aunque lleguen en el cuerpo', async 
   assert.equal(insercion.params[3], 'user', 'El rol siempre debe ser el de por defecto');
   assert.ok(!insercion.params.includes('admin'));
   assert.ok(!insercion.params.includes(999));
+
+  const auditoria = pool.llamadas[2];
+  assert.match(auditoria.sql, /INSERT INTO audit_logs/);
+  assert.equal(auditoria.params[1], 'AUTH_REGISTER');
 });
 
 test('la actualización de perfil descarta role, id y user_id y conserva el rol real', async () => {

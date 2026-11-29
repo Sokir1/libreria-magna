@@ -167,14 +167,20 @@ test(
 
     const stats = await cliente.get('/api/books/stats');
     assert.equal(stats.status, 200);
-    assert.deepEqual(stats.body.stats, {
-      total: 1,
-      leidos: 1,
-      leyendo: 0,
+    // Contrato canónico de /api/books/stats (docs/API.md y openapi.yaml):
+    // totales por estado, promedio redondeado, géneros y últimos terminados.
+    assert.equal(stats.body.stats.totalBooks, 1);
+    assert.deepEqual(stats.body.stats.byStatus, {
       por_leer: 0,
-      abandonados: 0,
-      promedio_rating: '5.0',
+      leyendo: 0,
+      leido: 1,
+      abandonado: 0,
     });
+    assert.equal(stats.body.stats.averageRating, 5);
+    assert.deepEqual(stats.body.stats.topGenres, [{ genre: 'Ficción', count: 1 }]);
+    assert.equal(stats.body.stats.recentCompleted.length, 1);
+    assert.equal(stats.body.stats.recentCompleted[0].id, libro.id);
+    assert.equal(stats.body.stats.recentCompleted[0].status, 'leido');
 
     // 5. Borrado: 204 sin cuerpo y la fila desaparece de PostgreSQL.
     const borrado = await cliente.delete(`/api/books/${libro.id}`);
@@ -221,7 +227,7 @@ test('una actualización parcial de la calificación conserva el resto del libro
 
   // La calificación también se refleja en el promedio de stats.
   const stats = await cliente.get('/api/books/stats');
-  assert.equal(stats.body.stats.promedio_rating, '4.0');
+  assert.equal(stats.body.stats.averageRating, 4);
 });
 
 test('el dueño B recibe 404 al leer, editar o borrar el libro de A y no lo altera', { skip }, async () => {

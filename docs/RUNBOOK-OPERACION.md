@@ -298,7 +298,7 @@ Qué hacer:
 | --- | --- | --- | --- | --- |
 | `GET /api/health` | Liveness | Que el proceso Express atiende HTTP. No consulta PostgreSQL. | `200 { "status": "ok" }` | Ninguna |
 | `GET /api/ready` | Readiness | Que PostgreSQL responde con `SELECT 1`. | `200 { "status": "ready", "database": "up" }` o `503 { "status": "not_ready", "database": "down" }` | Ninguna |
-| `GET /api/metrics` | Observabilidad | Estado interno y contadores HTTP; no consulta PostgreSQL. | `200` texto Prometheus, `401` sin credenciales, `403` con sesión no admin | Sesión `admin` o `METRICS_TOKEN` |
+| `GET /api/metrics` | Observabilidad | Estado interno y contadores HTTP; con sesión admin revalida el rol en PostgreSQL antes de responder. | `200` texto Prometheus, `401` sin credenciales, `403` con sesión no admin | Sesión `admin` o `METRICS_TOKEN` |
 
 `/api/health` es el liveness que debe usar Docker/Kubernetes. `/api/ready` es la
 readiness: si PostgreSQL no responde, el orquestador deja de enviar tráfico a esa
@@ -358,7 +358,8 @@ Recomendaciones:
 El endpoint está cerrado por defecto. Se habilita de una de dos formas:
 
 1. **Sesión de administrador:** la cookie `lm.sid` debe pertenecer a una cuenta
-   con rol `admin`.
+   con rol `admin`. El rol se revalida en PostgreSQL en cada scrape (ADR 0007),
+   así que una degradación rige de inmediato sin esperar a que venza la cookie.
 2. **Token de scraping:** si `METRICS_TOKEN` está definido, se acepta
    `Authorization: Bearer <token>` o `x-metrics-token: <token>`. El token se
    compara en tiempo constante y no se registra en logs.

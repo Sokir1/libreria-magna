@@ -5,9 +5,9 @@
 //
 // `/api/health` sigue siendo el liveness barato (no toca la base).
 // `/api/ready` ejecuta SELECT 1 y responde 200 o 503.
-// `/api/metrics` exige una sesión ADMIN o, si está configurado,
-// el token `METRICS_TOKEN` en `Authorization: Bearer` o
-// `x-metrics-token`.
+// `/api/metrics` exige una sesión ADMIN revalidada contra PostgreSQL o,
+// si está configurado, el token `METRICS_TOKEN` en `Authorization: Bearer`
+// o `x-metrics-token`.
 // ============================================================
 'use strict';
 
@@ -17,6 +17,7 @@ const { config } = require('../config/env');
 const { getPool } = require('../config/db');
 const { logger } = require('../lib/logger');
 const { renderizarMetricas } = require('../lib/metrics');
+const { verificarUsuarioDeSesion } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -46,23 +47,37 @@ function tokenValido(recibido, esperado) {
 }
 
 function autorizarMetricas(req, res, next) {
+  // Una sesión admin también se revalida contra la base (ADR 0007): un rol
+  // degradado deja de ver métricas en la petición siguiente, sin esperar a
+  // que venza la cookie. El token compartido no necesita esta consulta.
   const usuario = req.session && req.session.user;
 
-  if (usuario && usuario.role === 'admin') return next();
+  if (!usuario) return responderMetricas(req, res, next, { sesionValida: false, esAdmin: false });
 
-  if (config.metricsToken && tokenValido(tokenDeSolicitud(req), config.metricsToken)) {
-    return next();
-  }
+  verificarUsuarioDeSesion(req)
+    .then(({ estado }) => {
+      responderMetricas(req, res, next, {
+        sesionValida: estado === 'vigente',
+        esAdmin: estado === 'vigente' && req.session.user.role === 'admin',
+      });
+    })
+    .catch(next);
+}
+
+function tokenAceptado(req) {
+  return Boolean(config.metricsToken) && tokenValido(tokenDeSolicitud(req), config.metricsToken);
+}
+
+function responderMetricas(req, res, next, { sesionValida, esAdmin }) {
+  if (esAdmin || tokenAceptado(req)) return next();
 
   if (config.metricsToken) {
     res.set('WWW-Authenticate', 'Bearer realm="metrics"');
   }
 
-  if (usuario) {
-    return res.status(403).json({ error: 'Acceso solo para administradores' });
-  }
-
-  return res.status(401).json({ error: 'Debes iniciar sesión para acceder' });
+  return sesionValida
+    ? res.status(403).json({ error: 'Acceso solo para administradores' })
+    : res.status(401).json({ error: 'Debes iniciar sesión para acceder' });
 }
 
 // Liveness ya existe en app.js. Este readiness sí consulta PostgreSQL.

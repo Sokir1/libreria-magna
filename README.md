@@ -88,8 +88,8 @@ Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
 
 ```powershell
 cd backend
-npm test                  # 179 casos: 144 se ejecutan sin base; 35 de integración se omiten sin TEST_DATABASE_URL
-npm run test:coverage     # cobertura con c8 y umbrales bloqueantes (--check-coverage)
+npm test                  # 201 casos: 156 se ejecutan sin base; 45 de integración se omiten sin TEST_DATABASE_URL
+npm run test:coverage     # cobertura c8 con umbrales; requiere TEST_DATABASE_URL como el CI
 npm run lint              # ESLint 9 (flat config)
 npm run format:check      # Prettier
 ```
@@ -126,7 +126,11 @@ cada pull request y semanalmente.
 - Logs estructurados con `pino` y un `requestId` por petición.
 
 Política de reporte: [SECURITY.md](SECURITY.md). Endurecimiento, variables y
-operación: [docs/OPERACION.md](docs/OPERACION.md).
+operación: [docs/OPERACION.md](docs/OPERACION.md); procedimientos de guardia y
+respuesta a incidentes: [docs/RUNBOOK-OPERACION.md](docs/RUNBOOK-OPERACION.md).
+Las decisiones están en [ADR 0007](docs/adr/0007-regeneracion-sesion-y-revalidacion-rol.md)
+(sesión y rol) y [ADR 0008](docs/adr/0008-csp-estricta-y-auditoria-eventos.md)
+(CSP y auditoría).
 
 ## Observabilidad
 
@@ -137,7 +141,8 @@ operación: [docs/OPERACION.md](docs/OPERACION.md).
   (`401` sin credenciales, `403` sin rol suficiente).
 - `npm run test:coverage` aplica umbrales de cobertura con `c8 --check-coverage`;
   `node tools/benchmark.mjs` mide latencias locales sin dependencias.
-- Detalle operativo y de rendimiento: [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md).
+- Detalle operativo y de rendimiento: [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md) y
+  [ADR 0010](docs/adr/0010-observabilidad-prometheus-y-pruebas-e2e.md).
 
 ## Arquitectura
 
@@ -155,8 +160,10 @@ Regla de dependencia: `routes → controllers → services → db`. Los controla
 no escriben SQL y los servicios no conocen `req`/`res`.
 
 Más detalle: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), diagramas de secuencia,
-ERD y las decisiones en [docs/adr/](docs/adr). El caso de estudio en inglés está en
-[docs/CASE-STUDY.md](docs/CASE-STUDY.md).
+ERD y las decisiones en [docs/adr/](docs/adr). La paginación administrativa y la
+exportación/importación transaccional se explican en
+[ADR 0009](docs/adr/0009-paginacion-admin-export-import-transaccional.md). El caso
+de estudio en inglés está en [docs/CASE-STUDY.md](docs/CASE-STUDY.md).
 
 ## Estructura
 

@@ -44,6 +44,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - `users.name` (120) y `users.email` (254) coinciden con los límites de zod.
 - Las pruebas de integración cubren regeneración de sesión, rol en tiempo real,
   límites de columnas y eventos de auditoría.
+- `GET /api/metrics` revalida el rol de la sesión en PostgreSQL: una degradación
+  deja de ver métricas en el scrape siguiente, sin esperar a que venza la cookie.
+- `backend/.npmrc` ya no declara `omit=` vacío (configuración inválida en npm 11);
+  usa `include=dev` para no perder las dependencias de desarrollo cuando el
+  entorno define `NODE_ENV=production`.
+- La suite de integración y la de endurecimiento se alinearon con el contrato
+  vigente de `/api/books/stats`, la revalidación de sesión y la auditoría de
+  registro.
 
 ## [1.0.0] - 2026-11-28
 

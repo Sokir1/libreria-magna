@@ -100,8 +100,8 @@ token through its request interceptor.
 
 ```bash
 cd backend
-npm test                  # 179 cases: 144 run without a database; 35 integration tests are skipped without TEST_DATABASE_URL
-npm run test:coverage     # c8 coverage with blocking thresholds (--check-coverage)
+npm test                  # 201 cases: 156 run without a database; 45 integration tests are skipped without TEST_DATABASE_URL
+npm run test:coverage     # c8 coverage with thresholds; needs TEST_DATABASE_URL like CI
 npm run lint              # ESLint 9 with flat config
 npm run format:check      # Prettier
 ```
@@ -150,7 +150,11 @@ request, and weekly.
   an internal message in production.
 
 Reporting policy: [SECURITY.md](SECURITY.md). Hardening, environment variables and
-operations: [docs/OPERACION.md](docs/OPERACION.md).
+operations: [docs/OPERACION.md](docs/OPERACION.md); on-call procedures and incident
+response: [docs/RUNBOOK-OPERACION.md](docs/RUNBOOK-OPERACION.md). The decisions are
+recorded in [ADR 0007](docs/adr/0007-regeneracion-sesion-y-revalidacion-rol.md)
+(session and role) and [ADR 0008](docs/adr/0008-csp-estricta-y-auditoria-eventos.md)
+(CSP and audit trail).
 
 ## Observability
 
@@ -162,7 +166,8 @@ operations: [docs/OPERACION.md](docs/OPERACION.md).
 - `npm run test:coverage` enforces coverage thresholds with
   `c8 --check-coverage`; `node tools/benchmark.mjs` measures local latency without
   extra dependencies.
-- Operational and performance details: [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md).
+- Operational and performance details: [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md)
+  and [ADR 0010](docs/adr/0010-observabilidad-prometheus-y-pruebas-e2e.md).
 
 ## Architecture
 
@@ -181,7 +186,9 @@ direction. Controllers write no SQL and services know nothing about `req`/`res`;
 `backend/app.js` is the composition root.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), including sequence
-diagrams, the ERD and the decisions recorded in [docs/adr/](docs/adr).
+diagrams, the ERD and the decisions recorded in [docs/adr/](docs/adr). Admin
+pagination and transactional export/import are explained in
+[ADR 0009](docs/adr/0009-paginacion-admin-export-import-transaccional.md).
 
 ## Repository layout
 

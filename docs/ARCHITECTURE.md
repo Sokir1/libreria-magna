@@ -392,6 +392,8 @@ registra `AUTH_LOGIN` y redirige a `/dashboard.html`.
 | `/api/auth/google*` | Ninguno | Estado de configuración y flujo OAuth; el callback regenera la sesión. |
 | `/api/books/*` | `requireAuth` | La sesión se revalida contra PostgreSQL; propiedad en SQL para leer, editar y borrar. |
 | `/api/users/*` | `requireAdmin` | El rol actual se lee de PostgreSQL; el administrador no puede eliminarse a sí mismo. |
+| `/api/ready` | Ninguno | `SELECT 1` contra PostgreSQL; responde `200` o `503`. |
+| `/api/metrics` | `autorizarMetricas` | Sesión `admin` revalidada en PostgreSQL o `METRICS_TOKEN` comparado en tiempo constante. |
 
 `requireAuth` y `requireAdmin` no confían en `req.session.user` para siempre: en
 cada petición buscan al usuario por id y refrescan nombre, correo y rol. Si la
@@ -439,7 +441,7 @@ problema.
 | Sin subida de archivos | `backend/`, `frontend/` | Las portadas aceptan URL externa; no hay almacenamiento propio de imágenes. La CSP estricta solo permite imágenes del mismo origen o `data:`, así que una portada externa muestra el marcador local. |
 | Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |
 | Métricas en memoria | `backend/lib/metrics.js` | Los contadores e histogramas viven en el proceso: Prometheus debe raspar cada réplica y no se agregan entre instancias. |
-| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 35 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 45 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
 
 Los problemas de sesión, rol, columnas y CSP de la revisión anterior están
 resueltos: la sesión se regenera al autenticar, el middleware revalida al usuario
@@ -468,15 +470,23 @@ Hoja de ruta, en orden de riesgo:
 | [0004](adr/0004-arquitectura-en-capas.md) | Separación routes / controllers / services | Aceptado |
 | [0005](adr/0005-sesiones-y-cookies.md) | Sesión de 24 h, cookie `httpOnly` y `sameSite=lax`; `MemoryStore` como deuda | Superado: la sesión actual usa PostgreSQL |
 | [0006](adr/0006-estrategia-de-pruebas.md) | Pruebas HTTP con `node:test` y plan de integración | Superado: unitarias, HTTP e integración implementadas |
+| [0007](adr/0007-regeneracion-sesion-y-revalidacion-rol.md) | Regeneración del id de sesión al autenticar y revalidación del usuario y su rol en PostgreSQL en cada petición protegida | Aceptado |
+| [0008](adr/0008-csp-estricta-y-auditoria-eventos.md) | CSP estricta sin CDN, política propia para Swagger UI y auditoría de eventos en `audit_logs` | Aceptado |
+| [0009](adr/0009-paginacion-admin-export-import-transaccional.md) | Paginación administrativa, analítica de lectura y exportación/importación transaccional | Aceptado |
+| [0010](adr/0010-observabilidad-prometheus-y-pruebas-e2e.md) | Observabilidad en formato Prometheus, contrato OpenAPI y pruebas de extremo a extremo | Aceptado |
 
 Los ADR 0005 y 0006 conservan el contexto de la decisión original y llevan una
 nota de vigencia; el estado actual está en este documento y en
-[OPERACION.md](OPERACION.md).
+[OPERACION.md](OPERACION.md). Los ADR [0007](adr/0007-regeneracion-sesion-y-revalidacion-rol.md),
+[0008](adr/0008-csp-estricta-y-auditoria-eventos.md),
+[0009](adr/0009-paginacion-admin-export-import-transaccional.md) y
+[0010](adr/0010-observabilidad-prometheus-y-pruebas-e2e.md) documentan las
+decisiones de seguridad, paginación y observabilidad de la ola 2.
 
 ## 10. Pruebas, documentación y despliegue
 
-- **Pruebas**: `node:test` con 179 casos (144 se ejecutan sin base y 35 de
-  integración con PostgreSQL real; con `TEST_DATABASE_URL` pasan los 179). La
+- **Pruebas**: `node:test` con 201 casos (156 se ejecutan sin base y 45 de
+  integración con PostgreSQL real; con `TEST_DATABASE_URL` pasan los 201). La
   estrategia y la cobertura están en [PRUEBAS.md](PRUEBAS.md) y
   [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
 - **Calidad**: ESLint 9 con flat config y Prettier; `npm run test:coverage` aplica
@@ -488,6 +498,8 @@ nota de vigencia; el estado actual está en este documento y en
   Express coincidan. La referencia escrita está en [API.md](API.md) y el
   mantenimiento de la spec en [OPENAPI.md](OPENAPI.md).
 - **Operación**: variables de entorno, despliegue, logs, límites, readiness,
-  métricas y apagado ordenado en [OPERACION.md](OPERACION.md); rendimiento y
-  benchmark en [RENDIMIENTO.md](RENDIMIENTO.md); Docker en [DOCKER.md](DOCKER.md).
+  métricas y apagado ordenado en [OPERACION.md](OPERACION.md); procedimientos de
+  guardia, diagnóstico y respuesta a incidentes en
+  [RUNBOOK-OPERACION.md](RUNBOOK-OPERACION.md); rendimiento y benchmark en
+  [RENDIMIENTO.md](RENDIMIENTO.md); Docker en [DOCKER.md](DOCKER.md).
 - **Seguridad**: política de reporte en [SECURITY.md](../SECURITY.md).

@@ -121,8 +121,25 @@ test('/api/metrics exige sesión ADMIN o token válido', async () => {
   });
 
   await conServidor({ rol: 'user' }, async (base) => {
+    // La sesión se revalida contra users antes de decidir el rol.
+    pool.setNextResult([{ id: 1, name: 'Lector', email: 'lector@example.com', role: 'user' }]);
     const respuesta = await fetch(`${base}/api/metrics`);
     assert.equal(respuesta.status, 403);
+    assert.deepEqual(await respuesta.json(), { error: 'Acceso solo para administradores' });
+  });
+});
+
+test('/api/metrics rechaza una sesión admin degradada sin volver a iniciar sesión', async () => {
+  await conServidor({ rol: 'admin' }, async (base) => {
+    // La cookie dice admin, pero la fila actual ya es de rol user.
+    pool.setNextResult([{ id: 1, name: 'Ex admin', email: 'ex@example.com', role: 'user' }]);
+
+    const respuesta = await fetch(`${base}/api/metrics`);
+
+    assert.equal(respuesta.status, 403);
+    assert.deepEqual(await respuesta.json(), { error: 'Acceso solo para administradores' });
+    assert.equal(pool.llamadas.length, 1, 'la revalidación debe consultar users una vez');
+    assert.match(pool.llamadas[0].sql, /FROM users\b/);
   });
 });
 
@@ -150,10 +167,13 @@ test('/api/metrics acepta el token configurado sin sesión', async () => {
 
 test('/api/metrics acepta una sesión de administrador', async () => {
   await conServidor({ rol: 'admin' }, async (base) => {
+    pool.setNextResult([{ id: 1, name: 'Administradora', email: 'admin@example.com', role: 'admin' }]);
+
     const respuesta = await fetch(`${base}/api/metrics`);
 
     assert.equal(respuesta.status, 200);
     assert.match(await respuesta.text(), /process_uptime_seconds \d+\.\d{3}/);
+    assert.equal(pool.llamadas.length, 1, 'la revalidación debe consultar users una vez');
   });
 });
 
@@ -168,7 +188,7 @@ test('las métricas agrupan peticiones por ruta, método y estado', async () => 
     throw new Error('caída simulada');
   });
 
-  await conServidor({}, async (base) => {
+  await conServidor({ rol: null }, async (base) => {
     const primera = await fetch(`${base}/api/ready`);
     assert.equal(primera.status, 200);
 
@@ -178,7 +198,11 @@ test('las métricas agrupan peticiones por ruta, método y estado', async () => 
     // Un 404 sin ruta no debe crear una serie con la URL concreta.
     await fetch(`${base}/api/no-existe`);
 
-    const respuesta = await fetch(`${base}/api/metrics`);
+    // Con token no hay revalidación de sesión: el handler del pool solo
+    // responde a los dos readiness y la métrica no altera el contador.
+    const respuesta = await fetch(`${base}/api/metrics`, {
+      headers: { 'x-metrics-token': config.metricsToken },
+    });
     const cuerpo = await respuesta.text();
 
     assert.match(cuerpo, /http_requests_total\{method="GET",route="\/api\/ready",status="200"\} 1/);

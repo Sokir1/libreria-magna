@@ -160,11 +160,10 @@ node --test test/unit/openapiContract.test.js
 
 La prueba recorre el router de Express y compara método + ruta con las operaciones
 documentadas. Falla si una operación documentada no existe o si aparece una ruta
-de la API sin documentar. Hay dos excepciones explícitas:
+de la API sin documentar. Hay una excepción explícita:
 
-- `GET /api/docs` lo sirve Swagger UI como middleware, no como `route` de Express.
-- `GET /api/ready` y `GET /api/metrics` son endpoints operativos nuevos que se
-  documentarán en `openapi.yaml` durante la fusión de la ola 2.
+- `GET /api/docs` lo sirve Swagger UI como middleware, no como `route` de Express;
+  `/api/ready` y `/api/metrics` sí forman parte del contrato documentado.
 
 La cobertura se exige con `c8 --check-coverage`:
 

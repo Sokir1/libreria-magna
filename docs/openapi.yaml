@@ -159,9 +159,10 @@ paths:
       description: |
         Expone contadores, histogramas y gauges en el formato de texto de
         Prometheus (`text/plain; version=0.0.4; charset=utf-8`) con
-        `Cache-Control: no-store`. Requiere una sesión con rol `admin` o, si
-        `METRICS_TOKEN` está configurado, el token compartido en
-        `Authorization: Bearer <token>` o en la cabecera `x-metrics-token`.
+        `Cache-Control: no-store`. Requiere una sesión con rol `admin` (el rol se
+        revalida en PostgreSQL en cada petición, ADR 0007) o, si `METRICS_TOKEN`
+        está configurado, el token compartido en `Authorization: Bearer <token>`
+        o en la cabecera `x-metrics-token`.
 
         Responde `401` cuando no hay sesión ni token válido, y `403` cuando hay
         sesión pero no es de administrador. El token se compara en tiempo

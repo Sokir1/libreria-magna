@@ -190,7 +190,8 @@ proceso sigue vivo aunque falle, por lo que no reemplaza a `/api/health`.
 
 Expone contadores, histogramas y gauges en formato de texto Prometheus
 (`Content-Type: text/plain; version=0.0.4; charset=utf-8`,
-`Cache-Control: no-store`). Requiere una sesión con rol `admin` o, si
+`Cache-Control: no-store`). Requiere una sesión con rol `admin` —revalidado en
+PostgreSQL en cada petición, así que una degradación rige de inmediato— o, si
 `METRICS_TOKEN` está configurado, el token compartido en
 `Authorization: Bearer <token>` o en la cabecera `x-metrics-token`. El token se
 compara en tiempo constante.
