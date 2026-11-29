@@ -75,7 +75,8 @@ docker compose exec app node database/seed.js
 
 > Si modificás el esquema, mantené sincronizada la copia de `docker/initdb/`
 > con `backend/database/database.sql`; PostgreSQL solo ejecuta ese archivo al
-> crear el volumen de datos.
+> crear el volumen de datos. El test `backend/test/unit/schemaSync.test.js`
+> falla si las tablas, restricciones o índices dejan de coincidir.
 
 ## Cómo resetear
 

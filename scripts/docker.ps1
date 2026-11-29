@@ -130,7 +130,7 @@ try {
         'up' {
             Assert-EnvFile
             Invoke-Compose @('up', '--detach', '--build', '--wait')
-            $port = Get-EnvValue -Name 'APP_PORT' -DefaultValue '3000'
+            $port = Get-EnvValue -Name 'PORT' -DefaultValue '3000'
             Write-Host ''
             Write-Host "Entorno listo en http://localhost:$port" -ForegroundColor Green
             Write-Host 'Estado de los servicios:' -ForegroundColor Cyan

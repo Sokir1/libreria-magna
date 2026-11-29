@@ -485,8 +485,8 @@ decisiones de seguridad, paginación y observabilidad de la ola 2.
 
 ## 10. Pruebas, documentación y despliegue
 
-- **Pruebas**: `node:test` con 201 casos (156 se ejecutan sin base y 45 de
-  integración con PostgreSQL real; con `TEST_DATABASE_URL` pasan los 201). La
+- **Pruebas**: `node:test` con 205 casos (160 se ejecutan sin base y 45 de
+  integración con PostgreSQL real; con `TEST_DATABASE_URL` pasan los 205). La
   estrategia y la cobertura están en [PRUEBAS.md](PRUEBAS.md) y
   [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
 - **Calidad**: ESLint 9 con flat config y Prettier; `npm run test:coverage` aplica

@@ -1,38 +1,259 @@
 -- ============================================================
 -- 01-schema.sql
--- Esquema de Librería Magna para la inicialización de PostgreSQL.
--- Es una copia del esquema de backend/database/database.sql.
+-- Esquema completo de Librería Magna para la inicialización de
+-- PostgreSQL en Docker (docker-entrypoint-initdb.d).
+--
+-- Es una copia fiel de backend/database/database.sql: un volumen
+-- nuevo arranca con el esquema v3 completo (users con 120/254, books,
+-- audit_logs, session, restricciones e índices) y no necesita ejecutar
+-- las migraciones 001/002 a mano.
+--
+-- El test backend/test/unit/schemaSync.test.js falla si este archivo y
+-- database.sql se desincronizan.
+--
 -- Se omite la directiva \c porque el entrypoint de la imagen oficial
--- ya ejecuta el script sobre la base indicada por POSTGRES_DB.
+-- ya ejecuta el script sobre la base indicada por POSTGRES_DB. Para
+-- aplicarlo a mano:
+--   psql -U postgres -d libreria_pablito -f docker/initdb/01-schema.sql
 -- ============================================================
 
--- Tabla de usuarios
+-- pg_trgm permite indexar búsquedas con comodín inicial (LIKE '%texto%'),
+-- que un índice B-tree normal no puede resolver. Es una extensión
+-- contrib incluida en las imágenes oficiales de PostgreSQL.
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS pg_trgm;
+EXCEPTION
+  WHEN insufficient_privilege OR feature_not_supported OR undefined_file THEN
+    RAISE NOTICE 'pg_trgm no está disponible (%); se omiten los índices trigram.', SQLERRM;
+END
+$$;
+
+-- ------------------------------------------------------------
+-- Usuarios
+-- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
-  email VARCHAR(150) UNIQUE NOT NULL,
+  -- Los anchos coinciden con schemas/auth.js: 120 para el nombre y
+  -- 254 (RFC 5321) para el correo. Así un valor válido para zod nunca
+  -- falla con SQLSTATE 22001.
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(254) NOT NULL UNIQUE,
   password VARCHAR(255) NOT NULL,
-  role VARCHAR(20) DEFAULT 'user' CHECK (role IN ('user', 'admin', 'visitante')),
-  avatar_url VARCHAR(500) DEFAULT '',
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  role VARCHAR(20) NOT NULL DEFAULT 'user',
+  avatar_url VARCHAR(500) NOT NULL DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT users_role_check CHECK (role IN ('user', 'admin', 'visitante')),
+  -- El registro, el login, Google OAuth y la semilla normalizan con
+  -- LOWER(); la restricción impide que se cuele un correo con mayúsculas.
+  CONSTRAINT users_email_lowercase_check CHECK (email = LOWER(email))
 );
 
--- Tabla de libros
+COMMENT ON TABLE users IS
+  'Cuentas de la aplicación. `password` guarda un hash bcrypt, nunca texto plano.';
+COMMENT ON COLUMN users.id IS
+  'Identificador interno del usuario.';
+COMMENT ON COLUMN users.name IS
+  'Nombre visible en la interfaz y en el panel de administración; hasta 120 caracteres.';
+COMMENT ON COLUMN users.email IS
+  'Correo único y normalizado en minúsculas; se usa para iniciar sesión y admite hasta 254 caracteres.';
+COMMENT ON COLUMN users.password IS
+  'Hash bcrypt de la contraseña. Las cuentas de Google guardan un marcador no utilizable.';
+COMMENT ON COLUMN users.role IS
+  'Rol de autorización: user (lector), admin o visitante.';
+COMMENT ON COLUMN users.avatar_url IS
+  'URL opcional del avatar; cadena vacía si no tiene.';
+COMMENT ON COLUMN users.created_at IS
+  'Fecha de alta de la cuenta.';
+
+-- ------------------------------------------------------------
+-- Libros
+-- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS books (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  title VARCHAR(255) NOT NULL,
+  title VARCHAR(300) NOT NULL,
   author VARCHAR(255) NOT NULL,
-  genre VARCHAR(100) DEFAULT 'General',
-  status VARCHAR(30) DEFAULT 'por_leer' CHECK (status IN ('por_leer', 'leyendo', 'leido', 'abandonado')),
-  rating INTEGER CHECK (rating >= 0 AND rating <= 5),
-  notes TEXT DEFAULT '',
-  cover_url VARCHAR(500) DEFAULT '',
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  genre VARCHAR(100) NOT NULL DEFAULT 'General',
+  status VARCHAR(30) NOT NULL DEFAULT 'por_leer',
+  rating INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  cover_url VARCHAR(500) NOT NULL DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT books_status_check
+    CHECK (status IN ('por_leer', 'leyendo', 'leido', 'abandonado')),
+  CONSTRAINT books_rating_check
+    CHECK (rating BETWEEN 0 AND 5),
+  CONSTRAINT books_title_length_check
+    CHECK (
+      char_length(title) BETWEEN 1 AND 300
+      AND char_length(btrim(title)) > 0
+    )
 );
 
--- Índices para mejorar rendimiento
-CREATE INDEX IF NOT EXISTS idx_books_user_id ON books(user_id);
-CREATE INDEX IF NOT EXISTS idx_books_status ON books(status);
-CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+COMMENT ON TABLE books IS
+  'Catálogo personal de libros. Cada fila pertenece a un único usuario y se elimina en cascada con él.';
+COMMENT ON COLUMN books.id IS
+  'Identificador interno del libro.';
+COMMENT ON COLUMN books.user_id IS
+  'Dueño del libro. FK a users(id) con ON DELETE CASCADE.';
+COMMENT ON COLUMN books.title IS
+  'Título del libro; entre 1 y 300 caracteres y no puede ser solo espacios.';
+COMMENT ON COLUMN books.author IS
+  'Autor o autora del libro.';
+COMMENT ON COLUMN books.genre IS
+  'Género libre. La interfaz ofrece General, Ficción, No ficción, Fantasía, Ciencia ficción, Romance, Terror, Misterio, Historia, Biografía, Ciencia, Tecnología, Autoayuda, Poesía, Cómic y Otro.';
+COMMENT ON COLUMN books.status IS
+  'Estado de lectura: por_leer, leyendo, leido o abandonado.';
+COMMENT ON COLUMN books.rating IS
+  'Valoración entera de 0 a 5; 0 significa sin calificar.';
+COMMENT ON COLUMN books.notes IS
+  'Nota personal breve; cadena vacía si no hay nota.';
+COMMENT ON COLUMN books.cover_url IS
+  'URL opcional de la portada; cadena vacía si no hay imagen.';
+COMMENT ON COLUMN books.created_at IS
+  'Fecha en que se agregó el libro al catálogo.';
+COMMENT ON COLUMN books.updated_at IS
+  'Última modificación; bookService la actualiza al editar.';
+
+-- ------------------------------------------------------------
+-- Auditoría de seguridad
+-- ------------------------------------------------------------
+-- `target_type` + `target_id` identifican el recurso afectado sin
+-- acoplar la tabla a una FK polimórfica. Si se elimina el actor,
+-- el evento se conserva y `actor_user_id` queda en NULL.
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  action VARCHAR(64) NOT NULL,
+  target_type VARCHAR(40),
+  target_id INTEGER,
+  metadata JSONB,
+  ip_address VARCHAR(45),
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE audit_logs IS
+  'Eventos de seguridad: login, registro, cambios de rol y bajas de usuarios.';
+COMMENT ON COLUMN audit_logs.id IS
+  'Identificador interno del evento.';
+COMMENT ON COLUMN audit_logs.actor_user_id IS
+  'Usuario autenticado que ejecuta la acción; NULL en un login fallido o si la cuenta se elimina.';
+COMMENT ON COLUMN audit_logs.action IS
+  'Acción registrada: AUTH_LOGIN, AUTH_LOGIN_FAILED, AUTH_REGISTER, USER_ROLE_CHANGED o USER_DELETED.';
+COMMENT ON COLUMN audit_logs.target_type IS
+  'Tipo del recurso afectado, por ejemplo user.';
+COMMENT ON COLUMN audit_logs.target_id IS
+  'Id del recurso afectado, por ejemplo users.id.';
+COMMENT ON COLUMN audit_logs.metadata IS
+  'Contexto libre del evento en JSONB; nunca incluye contraseñas ni hashes.';
+COMMENT ON COLUMN audit_logs.ip_address IS
+  'IP del cliente que originó la acción (IPv4 o IPv6, hasta 45 caracteres).';
+COMMENT ON COLUMN audit_logs.created_at IS
+  'Momento en que se registró el evento.';
+
+-- ------------------------------------------------------------
+-- Sesiones de Express
+-- ------------------------------------------------------------
+-- connect-pg-simple crea esta tabla al arrancar la aplicación
+-- (createTableIfMissing), pero declararla en el esquema deja una
+-- instalación nueva completa desde el primer arranque y documenta
+-- las columnas que usa el almacén de sesiones.
+CREATE TABLE IF NOT EXISTS session (
+  sid VARCHAR NOT NULL,
+  sess JSON NOT NULL,
+  expire TIMESTAMP(6) NOT NULL,
+  CONSTRAINT session_pkey PRIMARY KEY (sid)
+);
+
+COMMENT ON TABLE session IS
+  'Sesiones de Express gestionadas por connect-pg-simple (sid, sess, expire).';
+COMMENT ON COLUMN session.sid IS
+  'Identificador de la sesión; es la clave primaria.';
+COMMENT ON COLUMN session.sess IS
+  'Contenido serializado de la sesión en JSON.';
+COMMENT ON COLUMN session.expire IS
+  'Vencimiento de la sesión; el almacén poda las filas vencidas cada 15 minutos.';
+
+-- ------------------------------------------------------------
+-- Índices
+-- ------------------------------------------------------------
+-- Listado del dashboard y de la vista de libros:
+--   SELECT * FROM books WHERE user_id = $1 ORDER BY updated_at DESC;
+CREATE INDEX IF NOT EXISTS idx_books_user_updated
+  ON books (user_id, updated_at DESC);
+COMMENT ON INDEX idx_books_user_updated IS
+  'Acelera el listado por usuario (WHERE user_id = $1 ORDER BY updated_at DESC) y cubre la FK para el borrado en cascada.';
+
+-- Estadísticas del dashboard:
+--   SELECT COUNT(*) FROM books WHERE user_id = $1 AND status = 'leido';
+-- También sirve a cualquier filtro por estado dentro de la biblioteca.
+CREATE INDEX IF NOT EXISTS idx_books_user_status
+  ON books (user_id, status);
+COMMENT ON INDEX idx_books_user_status IS
+  'Acelera getStats (COUNT por usuario y estado) y los filtros por estado.';
+
+-- Listado global del panel de administración:
+--   SELECT ... FROM books JOIN users ... ORDER BY updated_at DESC;
+CREATE INDEX IF NOT EXISTS idx_books_updated_at
+  ON books (updated_at DESC);
+COMMENT ON INDEX idx_books_updated_at IS
+  'Acelera el listado global del panel de administración (ORDER BY updated_at DESC).';
+
+-- Búsqueda exacta, por prefijo y orden alfabético normalizado:
+--   ... WHERE LOWER(title) = $1
+--   ... WHERE LOWER(title) LIKE 'cien%'
+-- No acelera LIKE '%texto%' (comodín inicial): para eso están los GIN.
+CREATE INDEX IF NOT EXISTS idx_books_title_lower
+  ON books (LOWER(title));
+COMMENT ON INDEX idx_books_title_lower IS
+  'Acelera comparaciones y búsquedas por prefijo sobre LOWER(title); el LIKE con comodín inicial usa idx_books_title_trgm.';
+
+CREATE INDEX IF NOT EXISTS idx_books_author_lower
+  ON books (LOWER(author));
+COMMENT ON INDEX idx_books_author_lower IS
+  'Acelera comparaciones y búsquedas por prefijo sobre LOWER(author); el LIKE con comodín inicial usa idx_books_author_trgm.';
+
+-- La búsqueda real de la API usa comodín inicial:
+--   WHERE user_id = $1 AND (LOWER(title) LIKE '%texto%' OR LOWER(author) LIKE '%texto%')
+-- Los índices GIN de trigramas sí resuelven ese patrón.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') THEN
+    CREATE INDEX IF NOT EXISTS idx_books_title_trgm
+      ON books USING GIN (LOWER(title) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_books_author_trgm
+      ON books USING GIN (LOWER(author) gin_trgm_ops);
+    COMMENT ON INDEX idx_books_title_trgm IS
+      'Acelera la búsqueda actual de bookService: LOWER(title) LIKE ''%texto%''.';
+    COMMENT ON INDEX idx_books_author_trgm IS
+      'Acelera la búsqueda actual de bookService: LOWER(author) LIKE ''%texto%''.';
+  ELSE
+    RAISE NOTICE 'Sin pg_trgm: no se crean idx_books_title_trgm ni idx_books_author_trgm.';
+  END IF;
+END
+$$;
+
+-- Auditoría: eventos recientes por actor, por acción y por recurso.
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created
+  ON audit_logs (actor_user_id, created_at DESC);
+COMMENT ON INDEX idx_audit_logs_actor_created IS
+  'Eventos de un actor ordenados del más reciente al más antiguo.';
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action_created
+  ON audit_logs (action, created_at DESC);
+COMMENT ON INDEX idx_audit_logs_action_created IS
+  'Filtro por acción (por ejemplo, logins fallidos) ordenado por fecha.';
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_target
+  ON audit_logs (target_type, target_id);
+COMMENT ON INDEX idx_audit_logs_target IS
+  'Eventos que afectaron a un mismo recurso.';
+
+-- Poda del almacén de sesiones: DELETE FROM session WHERE expire < $1.
+-- connect-pg-simple la ejecuta cada 15 minutos.
+CREATE INDEX IF NOT EXISTS idx_session_expire
+  ON session (expire);
+COMMENT ON INDEX idx_session_expire IS
+  'Acelera la poda periódica de sesiones vencidas del almacén de Express.';

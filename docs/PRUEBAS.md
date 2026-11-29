@@ -16,17 +16,17 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 integración se omiten y el resultado sigue en verde:
 
 ```text
-ℹ tests 201
-ℹ pass 156
+ℹ tests 205
+ℹ pass 160
 ℹ fail 0
 ℹ skipped 45
 ```
 
-Los 156 casos que pasan son 153 pruebas reales (143 unitarias + 10 HTTP) y 3
+Los 160 casos que pasan son 157 pruebas reales (147 unitarias + 10 HTTP) y 3
 archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
 `test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
 no declaren casos propios. Con `TEST_DATABASE_URL` apuntando a PostgreSQL 16 se
-ejecutan las 201 pruebas: `pass 201`, `skipped 0`.
+ejecutan las 205 pruebas: `pass 205`, `skipped 0`.
 
 ## 2. Suite unitaria y HTTP
 
@@ -46,6 +46,7 @@ manejador de errores en producción arrancan procesos hijos aislados.
 | `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
 | `test/unit/opsRoutes.test.js` | 7 | `/api/ready` con pool falso (200/503), autorización de `/api/metrics` por sesión admin o `METRICS_TOKEN`, y contenido de contadores e histogramas por ruta y estado. |
 | `test/unit/openapiContract.test.js` | 2 | Toda operación de `docs/openapi.yaml` existe en Express y toda ruta de la API está documentada, con una excepción explícita para Swagger UI, que se monta como middleware. |
+| `test/unit/schemaSync.test.js` | 4 | `docker/initdb/01-schema.sql` declara las mismas tablas, columnas, restricciones e índices que `backend/database/database.sql`, y conserva el contrato v3: `users.name` 120, `users.email` 254, `audit_logs`, `session`, `books` e índices. Sin base de datos ni red. |
 | `test/unit/securityHardening.test.js` | 11 | Endurecimiento OWASP sobre la API HTTP con pool falso: payloads de inyección en `sort`, `order`, `status`, `q` y `role` rechazados o parametrizados, `role`/`id`/`user_id` ignorados en registro y perfil, contaminación de prototipos, límite de 100 KB y cabeceras de helmet. |
 | `test/http.test.js` | 10 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base, ausencia de CORS para orígenes arbitrarios, CSP estricta sin CDN, Swagger UI con su política propia, export/import sin sesión y contenedores del dashboard y del panel admin. |
 | `test/helpers/fakePool.js` | — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`. |

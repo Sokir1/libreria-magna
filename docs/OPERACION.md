@@ -242,9 +242,9 @@ limitado; en Linux/Docker `docker stop` envía `SIGTERM` y el flujo funciona nor
   hace falta un almacén externo.
 - **Auditoría best effort.** `audit_logs` registra login, registro, cambios de rol
   y bajas. El evento se inserta después de la operación: si la tabla no está
-  disponible se loguea un aviso y la petición sigue. Aplicá la migración
-  `002_alinear_usuarios_y_auditoria.sql` para habilitarla. No se guardan
-  contraseñas ni hashes.
+  disponible se loguea un aviso y la petición sigue. `database.sql` y el initdb
+  de Docker ya la crean; en bases existentes de la v2 aplicá la migración
+  `002_alinear_usuarios_y_auditoria.sql`. No se guardan contraseñas ni hashes.
 - **Portadas externas y CSP.** La CSP solo permite imágenes del mismo origen o
   `data:`. Las portadas con URL externa muestran el marcador local hasta que se
   sirvan desde `frontend/assets/`.

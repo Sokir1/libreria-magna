@@ -19,6 +19,10 @@ services:
       retries: 12
       start_period: 10s
     restart: unless-stopped
+    # Límite defensivo para la demo: PostgreSQL 16 con shared_buffers de
+    # 128 MB entra holgado, y un contenedor descontrolado no se come la RAM
+    # del equipo anfitrión.
+    mem_limit: 256m
     networks:
       - magna
 
@@ -30,7 +34,10 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${APP_PORT:-3000}:3000"
+      # Publicado solo en loopback: la API no queda expuesta fuera del host.
+      # PORT (en .env) elige el puerto del anfitrión; el contenedor siempre
+      # escucha en 3000 porque `environment` lo define más abajo.
+      - "127.0.0.1:${PORT:-3000}:3000"
     env_file:
       - .env
     environment:
@@ -50,6 +57,9 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     restart: unless-stopped
+    # Express con el frontend estático entra de sobra; el límite evita que
+    # una fuga de memoria afecte al resto del host.
+    mem_limit: 256m
     healthcheck:
       # Reutiliza el mismo chequeo definido en backend/Dockerfile.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]

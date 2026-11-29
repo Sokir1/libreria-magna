@@ -650,9 +650,10 @@ Aplicá los archivos en orden numérico con `psql`; cada uno abre y cierra su
 propia transacción. No uses `psql --single-transaction` con estos archivos, porque
 ya contienen `BEGIN`/`COMMIT`.
 
-En Docker, `docker/initdb/01-schema.sql` solo se ejecuta al crear el volumen. Un
-volumen existente **no** recibe las migraciones nuevas automáticamente; hay que
-aplicarlas a mano.
+En Docker, `docker/initdb/01-schema.sql` solo se ejecuta al crear el volumen. Es
+una copia completa del esquema v3 (incluye `audit_logs` y los límites 120/254),
+así que un volumen nuevo no necesita `001`/`002`. Un volumen existente **no**
+recibe las migraciones nuevas automáticamente; hay que aplicarlas a mano.
 
 ### 5.2 Antes de migrar
 

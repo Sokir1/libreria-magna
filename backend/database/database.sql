@@ -153,6 +153,29 @@ COMMENT ON COLUMN audit_logs.created_at IS
   'Momento en que se registró el evento.';
 
 -- ------------------------------------------------------------
+-- Sesiones de Express
+-- ------------------------------------------------------------
+-- connect-pg-simple crea esta tabla al arrancar la aplicación
+-- (createTableIfMissing), pero declararla en el esquema deja una
+-- instalación nueva completa desde el primer arranque y documenta
+-- las columnas que usa el almacén de sesiones.
+CREATE TABLE IF NOT EXISTS session (
+  sid VARCHAR NOT NULL,
+  sess JSON NOT NULL,
+  expire TIMESTAMP(6) NOT NULL,
+  CONSTRAINT session_pkey PRIMARY KEY (sid)
+);
+
+COMMENT ON TABLE session IS
+  'Sesiones de Express gestionadas por connect-pg-simple (sid, sess, expire).';
+COMMENT ON COLUMN session.sid IS
+  'Identificador de la sesión; es la clave primaria.';
+COMMENT ON COLUMN session.sess IS
+  'Contenido serializado de la sesión en JSON.';
+COMMENT ON COLUMN session.expire IS
+  'Vencimiento de la sesión; el almacén poda las filas vencidas cada 15 minutos.';
+
+-- ------------------------------------------------------------
 -- Índices
 -- ------------------------------------------------------------
 -- Listado del dashboard y de la vista de libros:
@@ -226,3 +249,10 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_target
   ON audit_logs (target_type, target_id);
 COMMENT ON INDEX idx_audit_logs_target IS
   'Eventos que afectaron a un mismo recurso.';
+
+-- Poda del almacén de sesiones: DELETE FROM session WHERE expire < $1.
+-- connect-pg-simple la ejecuta cada 15 minutos.
+CREATE INDEX IF NOT EXISTS idx_session_expire
+  ON session (expire);
+COMMENT ON INDEX idx_session_expire IS
+  'Acelera la poda periódica de sesiones vencidas del almacén de Express.';

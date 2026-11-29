@@ -47,8 +47,9 @@ docker compose exec app node database/seed.js
 ```
 
 Open **http://localhost:3000** and sign in with the demo accounts configured in
-your `.env` (`SEED_ADMIN_EMAIL` / `SEED_DEMO_PASSWORD`). Publish the app on another
-host port with `APP_PORT=8080 docker compose up -d --build --wait`. Full guide:
+your `.env` (`SEED_ADMIN_EMAIL` / `SEED_DEMO_PASSWORD`). Compose publishes the app
+only on loopback; use another host port with
+`PORT=8080 docker compose up -d --build --wait`. Full guide:
 [docs/DOCKER.md](docs/DOCKER.md).
 
 ## Manual setup
@@ -100,7 +101,7 @@ token through its request interceptor.
 
 ```bash
 cd backend
-npm test                  # 201 cases: 156 run without a database; 45 integration tests are skipped without TEST_DATABASE_URL
+npm test                  # 205 cases: 160 run without a database; 45 integration tests are skipped without TEST_DATABASE_URL
 npm run test:coverage     # c8 coverage with thresholds; needs TEST_DATABASE_URL like CI
 npm run lint              # ESLint 9 with flat config
 npm run format:check      # Prettier

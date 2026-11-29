@@ -8,7 +8,8 @@ tener Node.js ni PostgreSQL instalados en el equipo.
 
 - Docker Desktop (Windows o macOS) o Docker Engine con el plugin Compose v2.
 - Docker Compose v2.20 o superior; el arranque usa `docker compose up --wait`.
-- Puerto `3000` libre, o el que definas en `APP_PORT`.
+- Puerto `3000` libre, o el que definas en `PORT` (se publica solo en
+  `127.0.0.1`).
 - PowerShell 5.1 o superior para `scripts/docker.ps1` (opcional: también puedes
   usar `docker compose` directamente).
 
@@ -48,21 +49,28 @@ Copy-Item .env.example .env
 
 | Servicio | Origen | Puerto | Función |
 | --- | --- | --- | --- |
-| `app` | `backend/Dockerfile` (`node:22-alpine`) | `${APP_PORT:-3000}` → `3000` | Express, API, sesiones y frontend estático |
+| `app` | `backend/Dockerfile` (`node:22-alpine`) | `127.0.0.1:${PORT:-3000}` → `3000` | Express, API, sesiones y frontend estático |
 | `db` | `postgres:16-alpine` | `5432`, solo en la red interna | PostgreSQL con volumen persistente |
 
 - Ambos servicios comparten la red `magna`; la aplicación conecta a `db:5432`.
-- El puerto interno de la app siempre es `3000`; para cambiarlo publica otro
-  valor con `APP_PORT` (por ejemplo `APP_PORT=8080` y abre
-  `http://localhost:8080`). No cambies `PORT` dentro del contenedor.
+- La app se publica solo en la interfaz de loopback (`127.0.0.1`): no queda
+  expuesta a la red. El puerto interno del contenedor siempre es `3000`; para
+  abrir otro puerto del host definí `PORT` en `.env` (por ejemplo `PORT=8080`
+  y abre `http://localhost:8080`). Compose sobrescribe `PORT` dentro del
+  contenedor para que siga escuchando en `3000`.
+- `app` y `db` tienen `mem_limit: 256m`: alcanza para la demo y evita que un
+  contenedor acapare la memoria del anfitrión.
 - El contenedor de la aplicación corre como el usuario `node` (no root). La
   imagen define `NODE_ENV=production`; la plantilla local usa `development`
   para permitir la sesión por HTTP (ver más abajo) y el healthcheck consulta
   `/api/health`.
 - El esquema se ejecuta una sola vez al crear el volumen, mediante
-  `docker/initdb/01-schema.sql` (copia equivalente de
-  `backend/database/database.sql`; se omite `\c` porque el entrypoint ya conecta
-  a `POSTGRES_DB`).
+  `docker/initdb/01-schema.sql`. Es una copia completa de
+  `backend/database/database.sql` (se omite `\c` porque el entrypoint ya conecta
+  a `POSTGRES_DB`) e incluye `users` con `name`/`email` de 120/254, `books`,
+  `audit_logs`, `session`, restricciones e índices: un volumen nuevo **no**
+  necesita ejecutar las migraciones `001`/`002` a mano. El test
+  `backend/test/unit/schemaSync.test.js` falla si la copia se desincroniza.
 
 ## Variables de entorno
 
@@ -71,7 +79,7 @@ en el contenedor mediante `env_file`.
 
 | Variable | Obligatoria | Valor por defecto | Descripción |
 | --- | --- | --- | --- |
-| `APP_PORT` | No | `3000` | Puerto publicado en el equipo anfitrión. |
+| `PORT` | No | `3000` | Puerto publicado en `127.0.0.1`; el contenedor siempre escucha en `3000`. |
 | `NODE_ENV` | No | `production` en la imagen; `development` en `.env.example` | Modo de Express. |
 | `SESSION_SECRET` | Sí | — | Secreto de sesión de 32 caracteres o más. |
 | `POSTGRES_DB` | No | `libreria_pablito` | Nombre de la base de datos. |
@@ -181,7 +189,7 @@ npm test
 ## Solución de problemas
 
 - **Falta `.env`**: `Copy-Item .env.example .env` y ajusta los valores.
-- **Puerto ocupado**: define otro `APP_PORT` en `.env` y ejecuta
+- **Puerto ocupado**: define otro `PORT` en `.env` y ejecuta
   `docker compose up -d --wait`.
 - **La app no pasa el healthcheck**: revisa `docker compose logs app`; suele ser
   un `SESSION_SECRET` corto o una contraseña de PostgreSQL vacía.

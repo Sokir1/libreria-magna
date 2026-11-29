@@ -24,6 +24,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Umbrales bloqueantes de cobertura con `c8 --check-coverage`, micro-benchmark
   `tools/benchmark.mjs` y guía de rendimiento `docs/RENDIMIENTO.md`.
 - Documentación en inglés: `README.en.md` y `docs/CASE-STUDY.md`.
+- Test unitario `schemaSync` que compara tablas, restricciones e índices de
+  `docker/initdb/01-schema.sql` con `backend/database/database.sql`, para que el
+  esquema de Docker no vuelva a quedar atrás.
 
 ### Cambiado
 
@@ -38,6 +41,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   paginación.
 - La especificación OpenAPI documenta 26 operaciones en 23 rutas y la referencia
   escrita en `docs/API.md` incluye los endpoints operativos.
+- `docker/initdb/01-schema.sql` replica el esquema v3 completo (usuarios con
+  `name` 120 y `email` 254, `books`, `audit_logs`, `session`, restricciones e
+  índices): un volumen nuevo ya no requiere ejecutar la migración `002` a mano.
+- `docker-compose.yml` publica la app solo en `127.0.0.1` y limita `app` y `db`
+  a `256m`; `PORT` reemplaza a `APP_PORT` para elegir el puerto del host,
+  mientras el contenedor sigue escuchando en `3000`.
 
 ### Corregido
 
@@ -52,6 +61,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - La suite de integración y la de endurecimiento se alinearon con el contrato
   vigente de `/api/books/stats`, la revalidación de sesión y la auditoría de
   registro.
+- La inicialización de PostgreSQL en Docker crea `audit_logs` y acepta nombres
+  de hasta 120 caracteres desde el primer arranque, sin migraciones manuales.
 
 ## [1.0.0] - 2026-11-28
 

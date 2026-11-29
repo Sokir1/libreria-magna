@@ -7,7 +7,7 @@ the parts that held up, and the debt that is still visible in the code.
 
 - Repository: [Librería Magna](../README.en.md) · Spanish README: [README.md](../README.md)
 - Stack: Node.js 22, Express 4, PostgreSQL 16, vanilla HTML/CSS/JS, Docker Compose
-- Tests: 201 cases (156 database-free, 45 PostgreSQL integration)
+- Tests: 205 cases (160 database-free, 45 PostgreSQL integration)
 
 ## 1. Problem and constraints
 
@@ -241,7 +241,7 @@ The CSP debt described in earlier revisions is closed: `middleware/security.js`
 declares only `'self'` (plus `data:` for images) and Swagger UI has its own
 scoped policy, so the browser loads no CDN assets.
 
-## 6. Testing: 201 cases, three layers
+## 6. Testing: 205 cases, three layers
 
 The suite uses `node:test` and `node:assert/strict`. There is no Jest, Vitest or
 Supertest runner dependency for the unit layer; Supertest is used only as an HTTP
@@ -249,16 +249,16 @@ driver.
 
 | Layer       | Location                    | Count | Database                 |
 | ----------- | --------------------------- | ----: | ------------------------ |
-| Unit        | `backend/test/unit/`        |   143 | None; fake pool          |
+| Unit        | `backend/test/unit/`        |   147 | None; fake pool          |
 | HTTP        | `backend/test/http.test.js` |    10 | None; in-process Express |
 | Integration | `backend/test/integration/` |    45 | Real PostgreSQL 16       |
 
-`npm test` reports **201 tests: 156 passing and 45 skipped** when
-`TEST_DATABASE_URL` is absent. The 156 passing count includes three support files
+`npm test` reports **205 tests: 160 passing and 45 skipped** when
+`TEST_DATABASE_URL` is absent. The 160 passing count includes three support files
 that `node --test` counts as passing files even though they declare no cases; the
-real assertions are 143 unit + 10 HTTP. That distinction is documented in
-`docs/PRUEBAS.md` precisely because "156 tests" would otherwise overstate the unit
-suite. With `TEST_DATABASE_URL` against PostgreSQL 16 all 201 tests run and pass.
+real assertions are 147 unit + 10 HTTP. That distinction is documented in
+`docs/PRUEBAS.md` precisely because "160 tests" would otherwise overstate the unit
+suite. With `TEST_DATABASE_URL` against PostgreSQL 16 all 205 tests run and pass.
 
 ### 6.1 Making the database optional
 
@@ -361,7 +361,7 @@ The order follows risk, not novelty:
 # From the repository root
 cd backend
 npm ci
-npm test                     # 201 tests, 45 skipped without a database
+npm test                     # 205 tests, 45 skipped without a database
 npm run test:coverage        # c8 report with blocking thresholds
 npm run lint
 npm run format:check
