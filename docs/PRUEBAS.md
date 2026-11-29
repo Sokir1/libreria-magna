@@ -11,21 +11,22 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | Unitaria | `backend/test/unit/` | No, pool falso | Esquemas zod, servicios, middleware y validación de entorno. |
 | HTTP | `backend/test/http.test.js` | No | Arranque de Express, estáticos, rutas privadas, validación temprana y CORS. |
 | Integración | `backend/test/integration/` | PostgreSQL 16 real | Sesión, CSRF, límites, permisos, CRUD y restricciones del motor. |
+| Navegador (E2E) | `backend/test/e2e/` | No, `pg-mem` | Interfaz real en Edge, recorrido completo y accesibilidad básica. Se ejecuta aparte con `npm run test:e2e`. |
 
-`npm test` ejecuta las tres capas. Si `TEST_DATABASE_URL` no está definida, las 26
-pruebas de integración se omiten y el resultado sigue en verde:
+`npm test` ejecuta las tres primeras capas y no necesita navegador. Si
+`TEST_DATABASE_URL` no está definida, las 26 pruebas de integración se omiten y el
+resultado sigue en verde:
 
 ```text
-ℹ tests 129
-ℹ pass 103
+ℹ tests 126
+ℹ pass 100
 ℹ fail 0
 ℹ skipped 26
 ```
 
-Los 103 casos que pasan son 100 pruebas reales (95 unitarias + 5 HTTP) y 3
-archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
-`test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
-no declaren casos propios.
+Los 100 casos que pasan son 95 pruebas unitarias y 5 HTTP. La suite E2E de
+navegador queda fuera de `npm test` a propósito (el CI no instala Edge) y se
+documenta en [E2E.md](E2E.md).
 
 ## 2. Suite unitaria y HTTP
 
@@ -50,10 +51,14 @@ manejador de errores en producción arrancan procesos hijos aislados.
 cd backend
 npm ci                  # solo la primera vez
 npm test                # unitarias + HTTP + integración (omitida sin base)
+npm run test:e2e        # E2E de navegador con Edge instalado
 npm run test:coverage   # cobertura con c8
 npm run lint            # ESLint 9 (flat config)
 npm run format:check    # Prettier
 ```
+
+La suite E2E necesita Microsoft Edge y `pg-mem`; los requisitos, la cobertura y
+las variables `E2E_CHANNEL` / `E2E_HEADED` están en [E2E.md](E2E.md).
 
 Para ejecutar un solo archivo:
 
@@ -151,9 +156,10 @@ Quedan fuera de la automatización:
 
 - Google OAuth con credenciales reales (solo se prueba el estado público y el
   rechazo cuando no está configurado).
-- Pruebas E2E de navegador mantenidas en el repositorio; la captura de Swagger se
-  genera con `tools/captura-api.mjs` contra una instancia real, pero no forma
-  parte de `npm test`.
+- Pruebas E2E de navegador dentro de `npm test`: existen en `test/e2e/` y se
+  ejecutan a demanda con `npm run test:e2e` (ver [E2E.md](E2E.md)). La captura de
+  Swagger se genera con `tools/captura-api.mjs` contra una instancia real y
+  tampoco forma parte de `npm test`.
 - Rendimiento y carga.
 
 ## 7. Verificación de enlaces
@@ -189,4 +195,6 @@ OK: N enlaces relativos en M archivos.
 - **Integración**: servicio PostgreSQL 16, arranque de la app y
   `npm run test:integration`.
 - **Docker**: construcción de la imagen en push a `main`.
+- **E2E**: no se ejecuta en CI porque los runners no traen Edge; se corre en una
+  máquina con Edge instalado usando `npm run test:e2e`.
 - **CodeQL**: análisis en push, PR y semanalmente.
