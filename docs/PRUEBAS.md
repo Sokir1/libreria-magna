@@ -12,17 +12,21 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | HTTP | `backend/test/http.test.js` | No | Arranque de Express, estáticos, rutas privadas, validación temprana y CORS. |
 | Integración | `backend/test/integration/` | PostgreSQL 16 real | Sesión, CSRF, límites, permisos, CRUD y restricciones del motor. |
 
-`npm test` ejecuta las tres capas. Si `TEST_DATABASE_URL` no está definida, las 35
-pruebas de integración se omiten y el resultado sigue en verde:
+`npm test` ejecuta las tres capas. Sin `TEST_DATABASE_URL`, las 35 pruebas de
+integración se omiten y el resultado sigue en verde:
 
 ```text
-(se actualiza tras la verificación)
+ℹ tests 179
+ℹ pass 144
+ℹ fail 0
+ℹ skipped 35
 ```
 
-Los casos que pasan incluyen pruebas reales y 3
+Los 144 casos que pasan son 141 pruebas reales (131 unitarias + 10 HTTP) y 3
 archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
 `test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
-no declaren casos propios.
+no declaren casos propios. Con `TEST_DATABASE_URL` apuntando a PostgreSQL 16 se
+ejecutan las 179 pruebas: `pass 179`, `skipped 0`.
 
 ## 2. Suite unitaria y HTTP
 
@@ -103,39 +107,41 @@ pool.reset(); // limpia llamadas, cola y handler
 
 ## 5. Cobertura
 
-Comando y salida tomados de `npm run test:coverage` (c8, Node 24), con umbrales
-bloqueantes:
+Comando y salida tomados de `npm run test:coverage` (c8, Node 24, sin
+`TEST_DATABASE_URL`), con umbrales bloqueantes:
 
 ```text
-services/   líneas 100.00 %   ramas 97.95 %   funciones 100.00 %
-schemas/    líneas  99.41 %   ramas 91.66 %   funciones 100.00 %
-middleware/ líneas  91.00 %   ramas 92.50 %   funciones  70.00 %
-lib/        líneas  95.04 %   ramas 80.39 %   funciones  94.11 %
-global      líneas  83.69 %   ramas 86.92 %   funciones  68.62 %
+services/   líneas  99.33 %   ramas 94.65 %   funciones 100.00 %
+schemas/    líneas  99.47 %   ramas 92.00 %   funciones 100.00 %
+middleware/ líneas  91.01 %   ramas 90.16 %   funciones  73.91 %
+lib/        líneas  95.84 %   ramas 80.39 %   funciones  94.11 %
+routes/     líneas  89.55 %   ramas 91.17 %   funciones  83.33 %
+global      líneas  85.33 %   ramas 86.47 %   funciones  75.00 %
 ```
 
 | Directorio / archivo | % Líneas | % Ramas | % Funciones |
 | --- | ---: | ---: | ---: |
-| `services/` | 100.00 | 97.95 | 100.00 |
+| `services/` | 99.33 | 94.65 | 100.00 |
 | `services/auditService.js` | 100.00 | 95.45 | 100.00 |
 | `services/authService.js` | 100.00 | 100.00 | 100.00 |
-| `services/bookService.js` | 100.00 | 100.00 | 100.00 |
+| `services/bookService.js` | 98.89 | 93.50 | 100.00 |
 | `services/sql.js` | 100.00 | 83.33 | 100.00 |
-| `schemas/` | 99.41 | 91.66 | 100.00 |
+| `schemas/` | 99.47 | 92.00 | 100.00 |
 | `schemas/auth.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/books.js` | 100.00 | 83.33 | 100.00 |
-| `schemas/comunes.js` | 98.16 | 90.90 | 100.00 |
+| `schemas/comunes.js` | 98.29 | 91.66 | 100.00 |
 | `schemas/index.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/users.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/` | 91.18 | 90.00 | 73.91 |
-| `middleware/auth.js` | 94.50 | 88.88 | 100.00 |
+| `middleware/` | 91.01 | 90.16 | 73.91 |
+| `middleware/auth.js` | 94.56 | 89.28 | 100.00 |
 | `middleware/validate.js` | 100.00 | 95.65 | 100.00 |
 | `middleware/security.js` | 100.00 | 100.00 | 100.00 |
 | `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
-| `middleware/csrf.js` | 68.65 | 66.66 | 20.00 |
+| `middleware/csrf.js` | 67.18 | 66.66 | 20.00 |
 | `middleware/notFound.js` | 53.84 | 100.00 | 0.00 |
-| `lib/` | 95.04 | 80.39 | 94.11 |
+| `lib/` | 95.84 | 80.39 | 94.11 |
 | `lib/metrics.js` | 98.81 | 83.78 | 100.00 |
+| `routes/` | 89.55 | 91.17 | 83.33 |
 | `routes/opsRoutes.js` | 100.00 | 100.00 | 100.00 |
 
 `npm run test:coverage` usa `c8 --check-coverage` y falla si no se alcanzan
@@ -143,10 +149,12 @@ global      líneas  83.69 %   ramas 86.92 %   funciones  68.62 %
 umbrales por encima del baseline medido antes de este cambio (81,85 % de líneas y
 sentencias, 86,03 % de ramas y 63,63 % de funciones), de modo que una regresión
 de cobertura rompe la verificación. El objetivo original de **≥ 70 % de líneas**
-en `services/`, `schemas/` y `middleware/` se sigue cumpliendo. `csrf.js` y
-`notFound.js` tienen cobertura de líneas baja porque su comportamiento depende de
-una petición HTTP real (cookies, cabecera CSRF, 404 de Express); se ejercitan en
-la suite de integración.
+en `services/`, `schemas/` y `middleware/` se sigue cumpliendo: 99,33 %, 99,47 %
+y 91,01 % respectivamente. `csrf.js` y `notFound.js` tienen cobertura de líneas
+baja porque su comportamiento depende de una petición HTTP real (cookies, cabecera
+CSRF, 404 de Express); se ejercitan en la suite de integración. `controllers/` y
+`config/` también se ejecutan sobre todo desde HTTP e integración, por lo que no
+entran en el objetivo mínimo de cobertura.
 
 ## 6. Qué cubre la suite de integración
 

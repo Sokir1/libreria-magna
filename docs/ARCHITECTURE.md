@@ -2,7 +2,7 @@
 
 Documento de referencia para desarrolladores. Describe la aplicación tal como está
 implementada, no como se planea que sea: el backend endurecido, la API documentada
-con OpenAPI 3.1 y el frontend estático rediseñado.
+con OpenAPI 3.1, los endpoints operativos y el frontend estático rediseñado.
 
 Librería Magna es una aplicación web de biblioteca personal: catálogo de libros,
 seguimiento del estado de lectura, valoraciones, perfil y panel de administración.
@@ -38,6 +38,10 @@ flowchart LR
   `'self' data:` para imágenes): no declara ningún origen externo. Swagger UI
   recibe una política propia en `/api/docs` porque su HTML de arranque usa
   scripts y estilos en línea.
+- **Operación**: `/api/health` es el liveness barato, `/api/ready` comprueba
+  PostgreSQL con `SELECT 1` (`200`/`503`) y `/api/metrics` publica contadores e
+  histogramas Prometheus protegidos por sesión admin o `METRICS_TOKEN`. Los
+  contadores viven en memoria del proceso: no hay agregación entre réplicas.
 
 ## 2. Vista de contenedores
 
@@ -50,6 +54,7 @@ flowchart TB
     subgraph Proceso["Proceso Node.js 22"]
         Express["Express 4<br/>backend/app.js"]
         Docs["Swagger UI<br/>/api/docs"]
+        Ops["Rutas operativas<br/>/api/ready + /api/metrics"]
         Sesion["express-session<br/>connect-pg-simple"]
         Passport["Passport<br/>Google OAuth"]
         Routers["Routers<br/>backend/routes"]
@@ -64,8 +69,10 @@ flowchart TB
     Frontend -->|"fetch('/api/...') same-origin"| Express
     Express -->|"sendFile y estáticos"| Frontend
     Express --> Docs
+    Express --> Ops
     Express --> Sesion
     Express --> Passport
+    Ops --> Pool
     Sesion --> Pool
     Passport --> Pool
     Express --> Routers
@@ -96,7 +103,9 @@ producción el proceso se niega a arrancar sin base configurada.
    `TRUST_PROXY`.
 2. `helmet` (CSP, CORP, referrer policy y HSTS en producción), `compression` y
    `cookie-parser`.
-3. `pino-http`: asigna `req.log`, `req.id` y la cabecera `X-Request-Id`.
+3. `pino-http`: asigna `req.log`, `req.id` y la cabecera `X-Request-Id`. A
+   continuación `middlewareDeMetricas` cuenta cada respuesta por método, ruta y
+   estado, incluidos los 404 y los errores, para alimentar `/api/metrics`.
 4. Documentación de la API (`/api/docs`, `/api/docs.json`) antes del límite
    global, para que abrir Swagger no consuma cupo. Estas rutas reemplazan la CSP
    por una que permite `'unsafe-inline'` en scripts y estilos, necesario para el
@@ -106,7 +115,9 @@ producción el proceso se niega a arrancar sin base configurada.
 7. `express-session` (cookie `lm.sid`) y Passport.
 8. `GET /api/csrf-token` y guard CSRF para métodos mutantes.
 9. Estáticos `/css`, `/js` y `/assets` con ETag y caché de un día en producción.
-10. Rutas `/api`, límites específicos y 404 JSON para `/api/*`.
+10. Rutas `/api`: `GET /api/health` (liveness), el router operativo
+    (`/api/ready`, `/api/metrics`), los routers de negocio con sus límites
+    específicos y 404 JSON para `/api/*`.
 11. Páginas HTML y 404 JSON final.
 12. Manejador central de errores: respeta `err.status`/`err.statusCode`, no filtra
     stack ni mensajes internos de un 5xx en producción y responde
@@ -199,8 +210,8 @@ sequenceDiagram
     end
 ```
 
-`/search` se declara antes de `/:id` para que `search` y `stats` no se
-interpreten como identificadores. La comprobación de propiedad se hace en la
+`/search`, `/stats`, `/export` e `/import` se declaran antes de `/:id` para que no
+se interpreten como identificadores. La comprobación de propiedad se hace en la
 misma sentencia SQL (`WHERE id = $1 AND (es_admin OR user_id = $2)`); si no hay
 fila, la respuesta es `404` y nunca `403`, para no revelar la existencia de
 recursos ajenos.
@@ -391,7 +402,7 @@ una baja o una degradación de rol rijan de inmediato, sin esperar un nuevo logi
 ## 7. Frontend
 
 El frontend no tiene framework, bundler ni paso de compilación. Son 9 páginas HTML
-en `frontend/pages/`, un sistema de diseño en `frontend/css/` y siete módulos JS en
+en `frontend/pages/`, un sistema de diseño en `frontend/css/` y ocho módulos JS en
 `frontend/js/`.
 
 - **Cliente HTTP** (`api.js`): base `/api`, `credentials: 'same-origin'`, timeout de
@@ -402,8 +413,12 @@ en `frontend/pages/`, un sistema de diseño en `frontend/css/` y siete módulos 
   esqueletos de carga, estados vacíos y validación de campos con
   `aria-invalid`/`aria-describedby`.
 - **Catálogo**: búsqueda con debounce y cancelación, filtros con `aria-pressed`,
-  paginación local visible, preferencia de tamaño de página en `localStorage` y
-  exportación por impresión nativa (sin jsPDF).
+  paginación del servidor (`page`/`limit` y `meta.totalPages`) con preferencia de
+  tamaño de página en `localStorage`, estadísticas del dashboard y exportación por
+  impresión nativa (sin jsPDF).
+- **Panel de administración**: usuarios y catálogo global paginados en el
+  servidor, búsqueda por `search`, gráficos de estadísticas y exportación
+  CSV/JSON / importación masiva por lotes.
 - **Accesibilidad**: `lang="es"`, un solo `h1`, enlace «Saltar al contenido», foco
   visible de 2 px, imágenes con `alt` y `prefers-reduced-motion`.
 - **Tema**: tokens en `:root` y `[data-theme="dark"]`, tema claro cálido y oscuro
@@ -423,19 +438,23 @@ problema.
 | Sin recuperación de contraseña ni envío de correos | `backend/` | No hay flujo de «olvidé mi contraseña»; una cuenta solo se recupera con acceso al correo o intervención manual en la base. |
 | Sin subida de archivos | `backend/`, `frontend/` | Las portadas aceptan URL externa; no hay almacenamiento propio de imágenes. La CSP estricta solo permite imágenes del mismo origen o `data:`, así que una portada externa muestra el marcador local. |
 | Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |
-| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 31 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+| Métricas en memoria | `backend/lib/metrics.js` | Los contadores e histogramas viven en el proceso: Prometheus debe raspar cada réplica y no se agregan entre instancias. |
+| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 35 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
 
 Los problemas de sesión, rol, columnas y CSP de la revisión anterior están
 resueltos: la sesión se regenera al autenticar, el middleware revalida al usuario
 en PostgreSQL, `users.name`/`users.email` admiten 120/254 caracteres y la CSP no
-declara CDNs. La auditoría de eventos vive en `audit_logs`.
+declara CDNs. La auditoría de eventos vive en `audit_logs`. La paginación del
+catálogo global del administrador, las estadísticas, la exportación/importación
+segura, los endpoints `/api/ready` y `/api/metrics` y el contrato OpenAPI forman
+parte del producto actual y de la suite de verificación.
 
 Hoja de ruta, en orden de riesgo:
 
 1. Verificar el flujo de Google con credenciales reales y decidir si el enlace de
    cuentas por email necesita una confirmación adicional.
-2. Evaluar paginación para el listado global del administrador y un almacén
-   compartido de límites si se despliega en más de una instancia.
+2. Evaluar un almacén compartido para los límites y las métricas si se despliega
+   en más de una instancia.
 3. Agregar recuperación de contraseña y subida de portadas si el producto lo
    necesita.
 
@@ -456,14 +475,19 @@ nota de vigencia; el estado actual está en este documento y en
 
 ## 10. Pruebas, documentación y despliegue
 
-- **Pruebas**: `node:test` con 150 casos (119 se ejecutan sin base y 31 de
-  integración con PostgreSQL real). La estrategia y la cobertura están en
-  [PRUEBAS.md](PRUEBAS.md) y [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
-- **Calidad**: ESLint 9 con flat config y Prettier; el CI ejecuta lint, la matriz
-  Node 22/24 con cobertura y la suite de integración contra PostgreSQL 16.
-- **API**: la especificación canónica es [openapi.yaml](openapi.yaml), servida como
-  Swagger UI en `/api/docs` y como JSON en `/api/docs.json`. La referencia escrita
-  está en [API.md](API.md) y el mantenimiento de la spec en [OPENAPI.md](OPENAPI.md).
-- **Operación**: variables de entorno, despliegue, logs, límites y apagado ordenado
-  en [OPERACION.md](OPERACION.md); Docker en [DOCKER.md](DOCKER.md).
+- **Pruebas**: `node:test` con 179 casos (144 se ejecutan sin base y 35 de
+  integración con PostgreSQL real; con `TEST_DATABASE_URL` pasan los 179). La
+  estrategia y la cobertura están en [PRUEBAS.md](PRUEBAS.md) y
+  [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
+- **Calidad**: ESLint 9 con flat config y Prettier; `npm run test:coverage` aplica
+  umbrales con `c8 --check-coverage` y el CI ejecuta lint, la matriz Node 22/24
+  con cobertura y la suite de integración contra PostgreSQL 16.
+- **API**: la especificación canónica es [openapi.yaml](openapi.yaml), con 26
+  operaciones en 23 rutas, servida como Swagger UI en `/api/docs` y como JSON en
+  `/api/docs.json`. `openapiContract.test.js` verifica que la spec y las rutas de
+  Express coincidan. La referencia escrita está en [API.md](API.md) y el
+  mantenimiento de la spec en [OPENAPI.md](OPENAPI.md).
+- **Operación**: variables de entorno, despliegue, logs, límites, readiness,
+  métricas y apagado ordenado en [OPERACION.md](OPERACION.md); rendimiento y
+  benchmark en [RENDIMIENTO.md](RENDIMIENTO.md); Docker en [DOCKER.md](DOCKER.md).
 - **Seguridad**: política de reporte en [SECURITY.md](../SECURITY.md).

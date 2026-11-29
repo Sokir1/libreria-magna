@@ -2,8 +2,8 @@
 
 > **Nota de vigencia (2026-11-28):** este ADR registra el estado inicial de la
 > suite. El plan se completó: hoy hay pruebas unitarias con pool falso, pruebas
-> HTTP y 26 pruebas de integración con PostgreSQL real, con lint y cobertura en
-> CI. El detalle está en [PRUEBAS.md](../PRUEBAS.md).
+> HTTP y 35 pruebas de integración con PostgreSQL real, con lint y cobertura con
+> umbrales en CI. El detalle está en [PRUEBAS.md](../PRUEBAS.md).
 
 - Estado: Aceptado con deuda
 - Fecha: 2026-11-28

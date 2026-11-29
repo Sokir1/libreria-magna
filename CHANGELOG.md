@@ -6,6 +6,45 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Añadido
+
+- Endpoint de readiness `GET /api/ready` (`200` con base disponible, `503` sin ella).
+- Endpoint de métricas `GET /api/metrics` en formato Prometheus, protegido por sesión
+  `admin` o por el token `METRICS_TOKEN` (`401`/`403`).
+- Paginación del lado del servidor en el catálogo del panel de administración con
+  `scope=all`, `page`, `limit` y `search`.
+- Endpoint `GET /api/books/stats` y dashboard con totales por estado, promedio de
+  valoración, géneros más leídos y últimos libros terminados.
+- Exportación CSV/JSON con neutralización de fórmulas e importación masiva
+  transaccional de hasta 100 libros.
+- Auditoría en `audit_logs` para login, registro, cambios de rol y bajas de usuarios,
+  con la migración `002_alinear_usuarios_y_auditoria.sql`.
+- Endpoints `/api/ready` y `/api/metrics` documentados en OpenAPI 3.1, con un test
+  de contrato que verifica que la especificación y las rutas de Express coincidan.
+- Umbrales bloqueantes de cobertura con `c8 --check-coverage`, micro-benchmark
+  `tools/benchmark.mjs` y guía de rendimiento `docs/RENDIMIENTO.md`.
+- Documentación en inglés: `README.en.md` y `docs/CASE-STUDY.md`.
+
+### Cambiado
+
+- La sesión se regenera al iniciar sesión, registrarse y volver de Google; el id
+  anónimo deja de valer al autenticarse.
+- `requireAuth` y `requireAdmin` revalidan usuario y rol en PostgreSQL en cada
+  petición protegida, de modo que una baja o degradación de rol rige de inmediato.
+- La CSP es estricta (`'self'`, sin orígenes de CDN heredados) y Swagger UI usa una
+  política propia en `/api/docs`.
+- `GET /api/books` y `/api/books/search` devuelven siempre `{ data, meta }`;
+  `?all=true` queda como alias en desuso de `scope=all` y ya no desactiva la
+  paginación.
+- La especificación OpenAPI documenta 26 operaciones en 23 rutas y la referencia
+  escrita en `docs/API.md` incluye los endpoints operativos.
+
+### Corregido
+
+- `users.name` (120) y `users.email` (254) coinciden con los límites de zod.
+- Las pruebas de integración cubren regeneración de sesión, rol en tiempo real,
+  límites de columnas y eventos de auditoría.
+
 ## [1.0.0] - 2026-11-28
 
 ### Añadido

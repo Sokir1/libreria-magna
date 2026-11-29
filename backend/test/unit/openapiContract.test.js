@@ -8,8 +8,8 @@
 //
 // Excepciones explícitas:
 //   - GET /api/docs lo sirve Swagger UI como middleware, no como route.
-//   - GET /api/ready y GET /api/metrics son endpoints operativos nuevos
-//     que se documentarán en openapi.yaml durante la fusión de la ola 2.
+//     Todo lo demás, incluidos GET /api/ready y GET /api/metrics, debe estar
+//     documentado en openapi.yaml.
 // ============================================================
 'use strict';
 
@@ -29,9 +29,6 @@ const METODOS_HTTP = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', '
 
 // Swagger UI se monta con app.use(): no aparece como capa con `route`.
 const RUTAS_SERVIDAS_POR_MIDDLEWARE = new Set(['GET /api/docs']);
-
-// Endpoints operativos de esta ola todavía ausentes de openapi.yaml.
-const RUTAS_PENDIENTES_DE_OPENAPI = new Set(['GET /api/ready', 'GET /api/metrics']);
 
 // Sufijo que Express agrega a la expresión regular de un router montado:
 //   ^\/api\/auth\/?(?=\/|$)
@@ -148,20 +145,11 @@ test('toda ruta de la API en Express está documentada', () => {
   const documentadas = operacionesDocumentadas();
   const express = operacionesDeExpress();
 
-  const noDocumentadas = [...express].filter(
-    (operacion) => !documentadas.has(operacion) && !RUTAS_PENDIENTES_DE_OPENAPI.has(operacion)
-  );
+  const noDocumentadas = [...express].filter((operacion) => !documentadas.has(operacion));
 
   assert.deepEqual(
     noDocumentadas.sort(),
     [],
     `Rutas de Express sin documentar en openapi.yaml:\n${noDocumentadas.sort().join('\n')}`
   );
-
-  for (const operacion of RUTAS_PENDIENTES_DE_OPENAPI) {
-    assert.ok(
-      express.has(operacion),
-      `La ruta pendiente ${operacion} ya no está montada; actualizá la lista de excepciones.`
-    );
-  }
 });

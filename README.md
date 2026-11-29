@@ -10,6 +10,8 @@
 
 Aplicación web para llevar una biblioteca personal: catálogo con portadas, estados de lectura, valoraciones y notas, panel de administración y acceso con Google. Backend **Express + PostgreSQL** con arquitectura en capas, y un frontend **sin frameworks ni build** (HTML, CSS y JavaScript) con tema claro/oscuro.
 
+> English entry point: [README.en.md](README.en.md).
+
 | Catálogo | Ficha del libro |
 | --- | --- |
 | ![Catálogo](docs/screenshots/catalogo-claro.png) | ![Detalle](docs/screenshots/detalle-claro.png) |
@@ -23,7 +25,10 @@ Aplicación web para llevar una biblioteca personal: catálogo con portadas, est
 - **Catálogo personal** con título, autor, género, portada, notas y valoración de 0 a 5.
 - **Seguimiento de lectura** en cuatro estados: por leer, leyendo, leído y abandonado.
 - **Búsqueda y filtros** con paginación del lado del servidor.
-- **Panel de administración** para gestionar usuarios y roles, y ver el catálogo de todos.
+- **Panel de administración** con catálogo paginado en el servidor, estadísticas de
+  lectura, exportación CSV/JSON segura e importación masiva transaccional.
+- **Dashboard de lectura** con totales por estado, promedio de valoración, géneros
+  más leídos y últimos libros terminados.
 - **Cuenta propia** con perfil, cambio de contraseña y aviso de sesión expirada.
 - **Acceso con Google** opcional, sin romper el acceso por correo y contraseña.
 - **Datos de demostración** listos para probar: 3 usuarios y 30 libros.
@@ -57,7 +62,7 @@ npm start
 ## API
 
 Documentación navegable en **http://localhost:3000/api/docs** (Swagger UI) y
-referencia en Markdown en [docs/API.md](docs/API.md). Hay 24 operaciones
+referencia en Markdown en [docs/API.md](docs/API.md). Hay 26 operaciones
 documentadas en [docs/openapi.yaml](docs/openapi.yaml).
 
 ![Swagger UI de la API](docs/screenshots/api-swagger.png)
@@ -83,8 +88,8 @@ Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
 
 ```powershell
 cd backend
-npm test                  # 150 casos: 119 se ejecutan sin base; 31 de integración se omiten sin TEST_DATABASE_URL
-npm run test:coverage     # cobertura con c8 (unitarias + HTTP)
+npm test                  # 179 casos: 144 se ejecutan sin base; 35 de integración se omiten sin TEST_DATABASE_URL
+npm run test:coverage     # cobertura con c8 y umbrales bloqueantes (--check-coverage)
 npm run lint              # ESLint 9 (flat config)
 npm run format:check      # Prettier
 ```
@@ -123,6 +128,17 @@ cada pull request y semanalmente.
 Política de reporte: [SECURITY.md](SECURITY.md). Endurecimiento, variables y
 operación: [docs/OPERACION.md](docs/OPERACION.md).
 
+## Observabilidad
+
+- `GET /api/health` es el **liveness** barato (no toca la base). `GET /api/ready`
+  ejecuta `SELECT 1` y responde `200` o `503` para orquestadores.
+- `GET /api/metrics` expone contadores e histogramas en formato Prometheus
+  (`200 text/plain`), protegido por sesión `admin` o por `METRICS_TOKEN`
+  (`401` sin credenciales, `403` sin rol suficiente).
+- `npm run test:coverage` aplica umbrales de cobertura con `c8 --check-coverage`;
+  `node tools/benchmark.mjs` mide latencias locales sin dependencias.
+- Detalle operativo y de rendimiento: [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md).
+
 ## Arquitectura
 
 ```mermaid
@@ -139,7 +155,8 @@ Regla de dependencia: `routes → controllers → services → db`. Los controla
 no escriben SQL y los servicios no conocen `req`/`res`.
 
 Más detalle: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), diagramas de secuencia,
-ERD y las decisiones en [docs/adr/](docs/adr).
+ERD y las decisiones en [docs/adr/](docs/adr). El caso de estudio en inglés está en
+[docs/CASE-STUDY.md](docs/CASE-STUDY.md).
 
 ## Estructura
 
@@ -169,6 +186,9 @@ volver a sembrar solo lo demo. Detalle: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md)
   muestran el marcador local.
 - Los eventos de auditoría se guardan sin transacción junto a la operación de
   negocio: son *best effort* y nunca bloquean la respuesta.
+- Las métricas de `/api/metrics` y los límites de peticiones viven en memoria del
+  proceso: con varias réplicas, Prometheus debe raspar cada una y los contadores
+  no se comparten.
 - No hay cola de trabajos ni envío de correos: la recuperación de contraseña no
   está implementada.
 - Las imágenes de arte clásico conservan su procedencia; revisá su licencia

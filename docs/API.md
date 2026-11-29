@@ -1,8 +1,10 @@
 # Referencia de la API · Librería Magna
 
 API HTTP/JSON servida por el mismo proceso Express que entrega el frontend
-(`http://localhost:3000` por defecto). La autenticación se basa en la cookie de
-sesión `lm.sid`; no hay tokens ni cabecera `Authorization`.
+(`http://localhost:3000` por defecto). La autenticación de las rutas de negocio
+se basa en la cookie de sesión `lm.sid`; la única excepción es
+`GET /api/metrics`, que además acepta un token compartido (`METRICS_TOKEN`) para
+Prometheus.
 
 > Esta referencia describe la API real: entrada validada con zod, respuestas
 > paginadas, permisos por propietario y errores homogéneos. La especificación
@@ -53,7 +55,7 @@ Las guardas `requireAuth`/`requireAdmin` responden solo `{ error }`.
 | `404` | El recurso no existe **o no pertenece al usuario**. |
 | `409` | Conflicto: email ya registrado. |
 | `500` | Error no controlado. En producción el mensaje se oculta. |
-| `503` | Google OAuth no configurado. |
+| `503` | Google OAuth no configurado, o readiness sin PostgreSQL disponible. |
 
 ### Paginación
 
@@ -145,6 +147,8 @@ incluir al menos uno. Los campos no enviados conservan su valor.
 | 19 | `GET` | `/api/users` | Admin |
 | 20 | `PUT` | `/api/users/:id/role` | Admin |
 | 21 | `DELETE` | `/api/users/:id` | Admin |
+| 22 | `GET` | `/api/ready` | Pública |
+| 23 | `GET` | `/api/metrics` | Admin o `METRICS_TOKEN` |
 
 Además de esas rutas de negocio, el proceso expone `GET /api/csrf-token`,
 `GET /api/docs` (Swagger UI) y `GET /api/docs.json`. La referencia interactiva
@@ -152,7 +156,7 @@ está en [OPENAPI.md](OPENAPI.md).
 
 ---
 
-## 1. Salud
+## 1. Salud y operación
 
 ### `GET /api/health`
 
@@ -163,6 +167,47 @@ Comprueba que Express responde. No consulta PostgreSQL.
 ```json
 { "status": "ok" }
 ```
+
+### `GET /api/ready`
+
+Readiness probe: ejecuta `SELECT 1` contra PostgreSQL. No exige sesión ni CSRF y
+está pensado para orquestadores que esperan a que la dependencia esté lista. El
+proceso sigue vivo aunque falle, por lo que no reemplaza a `/api/health`.
+
+**200** — proceso y base disponibles:
+
+```json
+{ "status": "ready", "database": "up" }
+```
+
+**503** — PostgreSQL no respondió; el proceso no está listo para recibir tráfico:
+
+```json
+{ "status": "not_ready", "database": "down" }
+```
+
+### `GET /api/metrics`
+
+Expone contadores, histogramas y gauges en formato de texto Prometheus
+(`Content-Type: text/plain; version=0.0.4; charset=utf-8`,
+`Cache-Control: no-store`). Requiere una sesión con rol `admin` o, si
+`METRICS_TOKEN` está configurado, el token compartido en
+`Authorization: Bearer <token>` o en la cabecera `x-metrics-token`. El token se
+compara en tiempo constante.
+
+- **200** — métricas en texto plano, listas para Prometheus.
+- **401** — no hay sesión ni token válido (`Debes iniciar sesión para acceder`).
+- **403** — hay sesión, pero no es de administrador (`Acceso solo para administradores`).
+- **429** — límite global de peticiones.
+
+```text
+# HELP http_requests_total Peticiones HTTP por método, ruta y estado.
+# TYPE http_requests_total counter
+http_requests_total{method="GET",route="/api/health",status="200"} 1
+```
+
+El despliegue, los nombres de las métricas y el scraping se detallan en
+[OPERACION.md](OPERACION.md) y [RENDIMIENTO.md](RENDIMIENTO.md).
 
 ---
 
@@ -704,3 +749,7 @@ eliminarse a sí mismo.
 8. **Exportación e importación.** `GET /api/books/export` y
    `POST /api/books/import` son aditivos: no cambian el contrato del CRUD. La
    importación está limitada a 100 libros por solicitud y es transaccional.
+9. **Operación.** `GET /api/ready` y `GET /api/metrics` son endpoints aditivos
+   para orquestadores y Prometheus. `/api/ready` no exige sesión; `/api/metrics`
+   exige rol `admin` o el token `METRICS_TOKEN`. No alteran el contrato de las
+   rutas de negocio.

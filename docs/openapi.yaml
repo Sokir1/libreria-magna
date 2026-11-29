@@ -50,6 +50,8 @@ servers:
 tags:
   - name: Salud
     description: Comprobación de disponibilidad del proceso Express.
+  - name: Operación
+    description: Readiness con PostgreSQL y métricas en formato Prometheus para el despliegue.
   - name: Autenticación
     description: Registro, login, sesión, perfil y flujo de Google OAuth 2.0.
   - name: Libros
@@ -86,6 +88,105 @@ paths:
                     const: ok
               example:
                 status: ok
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/ready:
+    get:
+      tags:
+        - Operación
+      operationId: getReadiness
+      summary: Comprobar disponibilidad de la base de datos
+      description: |
+        Readiness probe: ejecuta `SELECT 1` contra PostgreSQL. Responde `200`
+        cuando la base está disponible y `503` cuando no. No exige sesión ni
+        CSRF; está pensado para orquestadores (Docker, Kubernetes) que esperan
+        a que la dependencia esté lista antes de enviar tráfico. El proceso
+        sigue vivo aunque falle, por lo que no reemplaza a `GET /api/health`.
+      security: []
+      responses:
+        "200":
+          description: El proceso y PostgreSQL están disponibles.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - database
+                properties:
+                  status:
+                    type: string
+                    const: ready
+                  database:
+                    type: string
+                    const: up
+              example:
+                status: ready
+                database: up
+        "503":
+          description: PostgreSQL no respondió; el proceso no está listo para recibir tráfico.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - database
+                properties:
+                  status:
+                    type: string
+                    const: not_ready
+                  database:
+                    type: string
+                    const: down
+              example:
+                status: not_ready
+                database: down
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/metrics:
+    get:
+      tags:
+        - Operación
+      operationId: getMetrics
+      summary: Exportar métricas en formato Prometheus
+      description: |
+        Expone contadores, histogramas y gauges en el formato de texto de
+        Prometheus (`text/plain; version=0.0.4; charset=utf-8`) con
+        `Cache-Control: no-store`. Requiere una sesión con rol `admin` o, si
+        `METRICS_TOKEN` está configurado, el token compartido en
+        `Authorization: Bearer <token>` o en la cabecera `x-metrics-token`.
+
+        Responde `401` cuando no hay sesión ni token válido, y `403` cuando hay
+        sesión pero no es de administrador. El token se compara en tiempo
+        constante para no filtrar información.
+      security:
+        - cookieAuth: []
+        - metricsToken: []
+      responses:
+        "200":
+          description: Métricas en formato Prometheus.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP http_requests_total Peticiones HTTP por método, ruta y estado.
+                # TYPE http_requests_total counter
+                http_requests_total{method="GET",route="/api/health",status="200"} 1
+                # HELP http_request_duration_seconds Duración de las peticiones HTTP.
+                # TYPE http_request_duration_seconds histogram
+                http_request_duration_seconds_bucket{method="GET",route="/api/health",status="200",le="0.05"} 1
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
         "429":
           $ref: "#/components/responses/DemasiadasPeticiones"
         "500":
@@ -1324,6 +1425,14 @@ components:
         Token CSRF de doble envío. Se obtiene en `GET /api/csrf-token` junto con
         la cookie `lm.csrf` y es obligatorio en `POST`, `PUT` y `DELETE`. La UI
         de Swagger lo solicita y lo inyecta automáticamente.
+    metricsToken:
+      type: apiKey
+      in: header
+      name: x-metrics-token
+      description: |
+        Token compartido para leer `GET /api/metrics` sin una sesión de
+        administrador. Se configura con `METRICS_TOKEN` y se compara en tiempo
+        constante. También se acepta como `Authorization: Bearer <token>`.
   parameters:
     Pagina:
       name: page

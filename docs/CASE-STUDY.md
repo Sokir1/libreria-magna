@@ -7,7 +7,7 @@ the parts that held up, and the debt that is still visible in the code.
 
 - Repository: [Librería Magna](../README.en.md) · Spanish README: [README.md](../README.md)
 - Stack: Node.js 22, Express 4, PostgreSQL 16, vanilla HTML/CSS/JS, Docker Compose
-- Tests: 129 cases (103 database-free, 26 PostgreSQL integration)
+- Tests: 179 cases (144 database-free, 35 PostgreSQL integration)
 
 ## 1. Problem and constraints
 
@@ -20,8 +20,8 @@ The design constraints were:
 
 1. **One deployable process.** Express serves the JSON API, the HTML pages and the
    static assets. PostgreSQL is the only external dependency.
-2. **A schema you can read.** The data model is two domain tables and a handful of
-   constraints; migrations are plain SQL applied with `psql`.
+2. **A schema you can read.** The data model is two domain tables plus an audit
+   table and a handful of constraints; migrations are plain SQL applied with `psql`.
 3. **A frontend a newcomer can open.** No transpiler, no `node_modules` in the
    browser, no CDN at runtime.
 4. **Security treated as a feature, not a wrapper.** CSRF, rate limits, CSP,
@@ -119,7 +119,7 @@ audit or multi-table operations.
 The API is documented three ways, from one source:
 
 1. **`docs/openapi.yaml`** — the canonical specification, OpenAPI **3.1.0**, with
-   **22 operations across 19 paths**.
+   **26 operations across 23 paths**, including `/api/ready` and `/api/metrics`.
 2. **`/api/docs`** — Swagger UI served by `routes/docsRoutes.js`, and
    **`/api/docs.json`** for the raw document.
 3. **`docs/API.md`** — the narrative reference: conventions, status codes,
@@ -143,14 +143,16 @@ The middleware order in `backend/app.js` is the design:
 1. Disable `X-Powered-By` and configure `trust proxy`.
 2. `helmet` (CSP, CORP, referrer policy, HSTS in production), compression,
    `cookie-parser`.
-3. `pino-http` assigns `req.id` and the `X-Request-Id` response header.
+3. `pino-http` assigns `req.id` and the `X-Request-Id` response header; the
+   Prometheus middleware then records every response by method, route and status.
 4. Swagger UI and `/api/docs.json`, mounted before the global limiter.
 5. Global limit: 300 requests per IP per 15 minutes.
 6. JSON and URL-encoded parsers capped at 100 KB.
 7. `express-session` (`lm.sid`, PostgreSQL store) and Passport.
 8. `GET /api/csrf-token`, then the CSRF guard for mutating methods.
 9. Static `/css`, `/js`, `/assets` with ETag and a one-day cache in production.
-10. API routers with their own limits, then a JSON 404 for `/api/*`.
+10. API routers: liveness, operational routes (`/api/ready`, `/api/metrics`), then
+    the business routers with their own limits and a JSON 404 for `/api/*`.
 11. HTML pages and the final 404.
 12. The central error handler.
 
@@ -199,6 +201,8 @@ that is documented in `docs/OPERACION.md` instead of left implicit.
 | Password hashing  | `bcrypt`                                                                              |
 | Session store     | `connect-pg-simple`, table created on first use, expired rows pruned every 15 min     |
 | Session cookie    | `lm.sid`, `httpOnly`, `sameSite=lax`, `secure` in production, 24 h default            |
+| Session hardening | id regenerated on login/registration/Google; role, name and email reloaded from PostgreSQL on every protected request |
+| Metrics access    | `/api/metrics` requires an `admin` session or `METRICS_TOKEN` (Bearer or `x-metrics-token`) |
 | Log redaction     | `cookie`, `authorization`, `x-csrf-token`, `set-cookie`, `req.body.password`          |
 | Google OAuth      | Registered only when both credentials exist; `/api/auth/google` returns 503 otherwise |
 
@@ -228,15 +232,16 @@ more discipline in the source files and no framework ergonomics; the benefit is 
   network retry, an `ApiError` normalizing `status`, `message`, `requestId` and
   validation details, automatic CSRF, and a central expired-session handler.
 - **Catalog behaviour.** Debounced search with cancellation, `aria-pressed` filters,
-  a page-size preference in `localStorage`, and print-based export instead of a PDF
-  library.
+  server-side pagination, a page-size preference in `localStorage`, dashboard
+  statistics, and print-based export instead of a PDF library. The admin panel
+  paginates users and the global catalogue on the server, with formula-safe
+  CSV/JSON export and transactional import.
 
-The remaining frontend debt is the CSP: `middleware/security.js` still allows the
-CDN origins used by an earlier Bootstrap/Chart.js/jsPDF version, although the
-current pages load only local assets. Removing them is a one-file change plus a
-verification pass.
+The CSP debt described in earlier revisions is closed: `middleware/security.js`
+declares only `'self'` (plus `data:` for images) and Swagger UI has its own
+scoped policy, so the browser loads no CDN assets.
 
-## 6. Testing: 129 cases, three layers
+## 6. Testing: 179 cases, three layers
 
 The suite uses `node:test` and `node:assert/strict`. There is no Jest, Vitest or
 Supertest runner dependency for the unit layer; Supertest is used only as an HTTP
@@ -244,16 +249,16 @@ driver.
 
 | Layer       | Location                    | Count | Database                 |
 | ----------- | --------------------------- | ----: | ------------------------ |
-| Unit        | `backend/test/unit/`        |    95 | None; fake pool          |
-| HTTP        | `backend/test/http.test.js` |     5 | None; in-process Express |
-| Integration | `backend/test/integration/` |    26 | Real PostgreSQL 16       |
+| Unit        | `backend/test/unit/`        |   131 | None; fake pool          |
+| HTTP        | `backend/test/http.test.js` |    10 | None; in-process Express |
+| Integration | `backend/test/integration/` |    35 | Real PostgreSQL 16       |
 
-`npm test` reports **129 tests: 103 passing and 26 skipped** when
-`TEST_DATABASE_URL` is absent. The 103 passing count includes three support files
+`npm test` reports **179 tests: 144 passing and 35 skipped** when
+`TEST_DATABASE_URL` is absent. The 144 passing count includes three support files
 that `node --test` counts as passing files even though they declare no cases; the
-real assertions are 95 unit + 5 HTTP. That distinction is documented in
-`docs/PRUEBAS.md` precisely because "103 tests" would otherwise overstate the unit
-suite.
+real assertions are 131 unit + 10 HTTP. That distinction is documented in
+`docs/PRUEBAS.md` precisely because "144 tests" would otherwise overstate the unit
+suite. With `TEST_DATABASE_URL` against PostgreSQL 16 all 179 tests run and pass.
 
 ### 6.1 Making the database optional
 
@@ -282,31 +287,37 @@ message and the run stays green.
 
 ### 6.2 What the tests actually pin down
 
-- **Validation:** 41 schema tests cover email format, weak passwords, the 0–5 rating,
+- **Validation:** 47 schema tests cover email format, weak passwords, the 0–5 rating,
   status/genre/role catalogues, length limits, page/limit coercion, sort/order
-  whitelists, boolean coercion of `all`, and Spanish error messages.
-- **Services:** 32 tests cover bcrypt hashing, public projections that never include
-  the password hash, pagination, escaped search, ownership, stats aggregation and
+  whitelists, `scope`, export/import schemas, and Spanish error messages.
+- **Services and controllers:** 51 tests cover bcrypt hashing, public projections
+  that never include the password hash, pagination, escaped search, ownership,
+  stats aggregation, transactional import, session regeneration, audit events and
   error propagation.
-- **Middleware and environment:** 22 tests cover 401/403/next behaviour of
-  `requireAuth`/`requireAdmin`, `validate` with body/query/params, query replacement,
-  the production error handler, and configuration failures without leaking secrets.
-- **HTTP:** 5 tests cover health without a database, same-origin assets, rejection of
-  private API access, early registration validation and the absence of permissive
-  CORS.
-- **Integration:** 26 tests cover registration and login sessions, cross-user 404s,
-  CRUD, pagination, search and stats against a real PostgreSQL, plus Helmet headers,
-  role guards, CSRF and a 429 rate-limit case.
+- **Middleware and environment:** 24 tests cover 401/403/next behaviour of
+  `requireAuth`/`requireAdmin` with live PostgreSQL revalidation, `validate` with
+  body/query/params, query replacement, the production error handler, and
+  configuration failures without leaking secrets.
+- **Operational:** 9 tests cover `/api/ready` (200/503), `/api/metrics`
+  authentication and content, and the OpenAPI contract between Express and the spec.
+- **HTTP:** 10 tests cover health without a database, same-origin assets, rejection
+  of private API access, early registration validation, strict CSP, Swagger CSP,
+  export/import without a session and the dashboard/admin containers.
+- **Integration:** 35 tests cover registration and login sessions, session-id
+  regeneration, immediate role downgrade, account deletion, user column limits,
+  cross-user 404s, CRUD, pagination, search and stats against a real PostgreSQL,
+  plus Helmet headers, CSRF, audit events and a 429 rate-limit case.
 
-Coverage with `c8` puts `backend/services` at 100 % statements and
-`backend/schemas` at 99.4 %. Those are the layers where a regression has real
-product consequences; the coverage number is a by-product, not the goal.
+Coverage with `c8` puts `backend/services` at 99.3 % lines and `backend/schemas`
+at 99.5 %; `npm run test:coverage` now enforces blocking thresholds
+(83 % lines/statements, 86.05 % branches, 68 % functions) so a regression fails the
+command instead of being a by-product of the report.
 
 ### 6.3 CI
 
 The GitHub Actions pipeline runs lint, a Node 22/24 matrix with coverage, the
 PostgreSQL integration suite and the Docker image build. CodeQL runs on pushes,
-pull requests and a weekly schedule. The integration job is what keeps those 26
+pull requests and a weekly schedule. The integration job is what keeps those 35
 tests from silently rotting.
 
 ## 7. Trade-offs and lessons
@@ -323,23 +334,20 @@ tests from silently rotting.
 4. **CSRF belongs in one client, not in every call site.** Centralizing the token
    fetch and retry in `api.js` and the Swagger interceptor keeps route handlers
    clean and makes the behaviour testable.
-5. **Honest documentation is part of the deliverable.** The fixed list of known debt
-   — session regeneration, stale roles, CSP, narrow columns, in-memory limits, no
-   password recovery, no uploads — is more useful than a polished claim that the
-   system is finished.
+5. **Honest documentation is part of the deliverable.** The remaining debt list —
+   in-memory limits and metrics, the Google account-linking caveat, no password
+   recovery, no uploads — is more useful than a polished claim that the system is
+   finished. Resolved items are marked as resolved instead of silently disappearing.
 
 ## 8. If the project continued
 
 The order follows risk, not novelty:
 
-1. Regenerate the session on login/registration/Google callback and refresh the role
-   from the database (or invalidate sessions on role changes).
-2. Align `users.name` and `users.email` with the zod limits through a migration.
-3. Remove the legacy CDN origins from the CSP and verify the Google flow with real
-   credentials.
-4. Add server-side pagination for the administrator's global list and a shared
-   rate-limit store before running more than one instance.
-5. Decide whether password recovery and cover uploads are product requirements; both
+1. Verify the Google flow with real credentials and decide whether email-based
+   account linking needs an explicit confirmation step.
+2. Add a shared store for rate-limit counters and Prometheus metrics before running
+   more than one replica.
+3. Decide whether password recovery and cover uploads are product requirements; both
    need infrastructure (mail, object storage) that the current scope deliberately
    avoids.
 
@@ -349,8 +357,8 @@ The order follows risk, not novelty:
 # From the repository root
 cd backend
 npm ci
-npm test                     # 129 tests, 26 skipped without a database
-npm run test:coverage        # c8 report
+npm test                     # 179 tests, 35 skipped without a database
+npm run test:coverage        # c8 report with blocking thresholds
 npm run lint
 npm run format:check
 ```
@@ -379,6 +387,9 @@ The product can be brought up with `docker compose up -d --build --wait` and
 | Rate limits                             | `backend/middleware/rateLimit.js`                              |
 | Logs and `requestId`                    | `backend/lib/logger.js`                                        |
 | Session store                           | `backend/lib/sessionStore.js`                                  |
+| Prometheus metrics                      | `backend/lib/metrics.js`                                       |
+| Readiness and metrics routes            | `backend/routes/opsRoutes.js`                                  |
+| Audit trail                             | `backend/services/auditService.js`                             |
 | OpenAPI contract and Swagger UI         | `docs/openapi.yaml`, `backend/routes/docsRoutes.js`            |
 | Schema and constraints                  | `backend/database/database.sql`                                |
 | Design tokens and components            | `frontend/css/styles.css`, `frontend/js/ui.js`                 |

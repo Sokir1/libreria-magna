@@ -30,7 +30,10 @@ is **plain HTML, CSS and JavaScript** with no framework, bundler or build step.
 - **A personal catalogue** with title, author, genre, cover, notes and a 0–5 rating.
 - **Reading tracking** with four states: to read, reading, read and abandoned.
 - **Search and filters** with server-side pagination.
-- **Administration panel** to manage users and roles and to browse every catalogue.
+- **Administration panel** with a server-paginated global catalogue, reading
+  statistics, formula-safe CSV/JSON export and transactional batch import.
+- **Reading dashboard** with totals by status, average rating, top genres and the
+  most recently finished books.
 - **Self-service account** with profile editing, password change and an expired-session notice.
 - **Optional Google sign-in** that does not break email/password access.
 - **Demo data** ready to explore: 3 users and 30 books.
@@ -67,8 +70,9 @@ npm start
 
 Interactive documentation lives at **http://localhost:3000/api/docs** (Swagger UI)
 and the raw document at **`/api/docs.json`**. The canonical spec is
-[docs/openapi.yaml](docs/openapi.yaml): OpenAPI 3.1.0 with **22 documented
-operations across 19 paths**. A written reference is in [docs/API.md](docs/API.md)
+[docs/openapi.yaml](docs/openapi.yaml): OpenAPI 3.1.0 with **26 documented
+operations across 23 paths**, including the operational `GET /api/ready` and
+`GET /api/metrics` endpoints. A written reference is in [docs/API.md](docs/API.md)
 and the maintenance rules are in [docs/OPENAPI.md](docs/OPENAPI.md).
 
 ![API Swagger UI](docs/screenshots/api-swagger.png)
@@ -96,8 +100,8 @@ token through its request interceptor.
 
 ```bash
 cd backend
-npm test                  # 129 cases: 103 run without a database; 26 integration tests are skipped without TEST_DATABASE_URL
-npm run test:coverage     # c8 coverage (services 100 %, schemas 99 %, middleware 91 %)
+npm test                  # 179 cases: 144 run without a database; 35 integration tests are skipped without TEST_DATABASE_URL
+npm run test:coverage     # c8 coverage with blocking thresholds (--check-coverage)
 npm run lint              # ESLint 9 with flat config
 npm run format:check      # Prettier
 ```
@@ -123,13 +127,20 @@ request, and weekly.
 
 ## Security model
 
-- **Helmet** with an explicit CSP and no `X-Powered-By` header.
+- **Helmet** with a strict CSP (`'self'` for scripts, styles and fonts; `data:`
+  only for images), a scoped policy for Swagger UI at `/api/docs`, and no
+  `X-Powered-By` header.
 - **Double-submit CSRF** (`lm.csrf` cookie + `x-csrf-token` header) and per-route
   **rate limits**: 300 requests per 15 min globally, 5 failed logins per 15 min,
   10 registrations per hour and 60 book writes per 15 min.
 - **bcrypt** password hashes and **zod** input validation on every endpoint.
 - **Sessions in PostgreSQL** through `connect-pg-simple`; the `lm.sid` cookie is
-  `httpOnly`, `sameSite=lax` and `secure` in production.
+  `httpOnly`, `sameSite=lax` and `secure` in production. The session id is
+  **regenerated** on login, registration and the Google callback.
+- **Role and existence revalidated** in PostgreSQL on every protected request, so a
+  deleted account or a role downgrade takes effect immediately.
+- **Audit trail** in `audit_logs` for login, registration, role changes and user
+  deletions (best effort: it never blocks the business response).
 - **Ownership checks** in SQL: another user's book responds `404`, never `403`, so
   the API does not reveal that the resource exists. Admin routes are guarded by role.
 - **Structured logs** with `pino` and one `requestId` per request, reflected in the
@@ -140,6 +151,18 @@ request, and weekly.
 
 Reporting policy: [SECURITY.md](SECURITY.md). Hardening, environment variables and
 operations: [docs/OPERACION.md](docs/OPERACION.md).
+
+## Observability
+
+- `GET /api/health` is the cheap liveness probe (no database access).
+  `GET /api/ready` runs `SELECT 1` and answers `200` or `503` for orchestrators.
+- `GET /api/metrics` exposes Prometheus counters and histograms
+  (`200 text/plain`), gated by an `admin` session or `METRICS_TOKEN`
+  (`401` without credentials, `403` without enough role).
+- `npm run test:coverage` enforces coverage thresholds with
+  `c8 --check-coverage`; `node tools/benchmark.mjs` measures local latency without
+  extra dependencies.
+- Operational and performance details: [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md).
 
 ## Architecture
 
@@ -188,14 +211,15 @@ This is a deliberately small product. The current boundaries are explicit:
 | Area                    | Status                                                                                                                                                                                        |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cover images            | External URL only; no file uploads or own storage.                                                                                                                                            |
-| Content security policy | The frontend loads fonts, styles, scripts and images from `frontend/assets`, but the CSP still allows legacy CDN origins — a documented debt in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). |
 | Password recovery       | Not implemented: there is no mail delivery or job queue, so a lost account is recovered through the database.                                                                                 |
-| Session hardening       | Login does not call `req.session.regenerate()`, and the role cached in `req.session.user` is not refreshed until the next login.                                                              |
-| Horizontal scaling      | Session data is shared through PostgreSQL, but rate-limit counters live in process memory.                                                                                                    |
-| Input length            | `users.name` and `users.email` columns are narrower than the zod limits, so a valid-but-too-long value fails with SQLSTATE `22001` instead of being stored.                                   |
+| Horizontal scaling      | Session data is shared through PostgreSQL, but rate-limit counters and Prometheus metrics live in process memory and are not aggregated across replicas.                                     |
+| Audit trail             | `audit_logs` is written next to the business operation without a shared transaction: it is best effort and never blocks the response.                                                       |
 | Artwork                 | Classical images are public domain and keep their provenance; third-party assets retain their own licences.                                                                                   |
 
-The full list, with code locations and an ordered roadmap, is maintained in
+Session regeneration, live role revalidation, the strict CSP, server-side admin
+pagination, the audit log, the readiness/metrics endpoints and the OpenAPI contract
+test are resolved and covered by the suite. The full list of remaining trade-offs,
+with code locations and an ordered roadmap, is maintained in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-deuda-técnica-conocida-y-hoja-de-ruta).
 The engineering rationale behind these trade-offs is written up in
 [docs/CASE-STUDY.md](docs/CASE-STUDY.md).

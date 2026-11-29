@@ -55,8 +55,14 @@ Cada test se marca como omitido con el mensaje
 `npm test` sigue en verde y el runner informa `skipped` en lugar de `fail`:
 
 ```text
-(se actualiza tras la verificación)
+ℹ tests 179
+ℹ pass 144
+ℹ fail 0
+ℹ skipped 35
 ```
+
+Con `TEST_DATABASE_URL` configurada y PostgreSQL 16 en marcha, la misma ejecución
+informa `tests 179`, `pass 179`, `fail 0` y `skipped 0`.
 
 ## Variables de entorno
 
