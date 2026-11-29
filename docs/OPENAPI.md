@@ -10,8 +10,8 @@ sirve desde el mismo proceso Express:
 | Especificación en YAML | [`docs/openapi.yaml`](openapi.yaml)   |
 
 Cubre 22 operaciones: los 19 endpoints de [`docs/API.md`](API.md),
-`GET /api/csrf-token` (que no figura en esa referencia) y los dos endpoints de
-documentación.
+`GET /api/csrf-token` y los dos endpoints de documentación. Estos tres últimos
+están mencionados al final del resumen de rutas de la referencia escrita.
 
 ## Cómo abrir la UI
 

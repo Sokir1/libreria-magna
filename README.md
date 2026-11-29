@@ -30,7 +30,7 @@ Aplicación web para llevar una biblioteca personal: catálogo con portadas, est
 ## Arranque rápido con Docker
 
 ```powershell
-Copy-Item .env.example .env      # completá SESSION_SECRET y POSTGRES_PASSWORD
+Copy-Item .env.example .env      # completá SESSION_SECRET, POSTGRES_PASSWORD y SEED_*
 docker compose up -d --build --wait
 docker compose exec app node database/seed.js
 ```
@@ -46,7 +46,7 @@ Requisitos: **Node.js 22**, npm y PostgreSQL 16. El nombre interno de la base
 ```powershell
 cd backend
 npm ci
-Copy-Item .env.example .env      # SESSION_SECRET de 32+ caracteres y conexión a PostgreSQL
+Copy-Item .env.example .env      # SESSION_SECRET de 32+ caracteres, conexión a PostgreSQL y credenciales SEED_*
 createdb -U postgres libreria_pablito
 psql -U postgres -d libreria_pablito -f database/database.sql
 npm run seed
@@ -56,8 +56,15 @@ npm start
 ## API
 
 Documentación navegable en **http://localhost:3000/api/docs** (Swagger UI) y
-referencia en Markdown en [docs/API.md](docs/API.md). Hay 20 operaciones
+referencia en Markdown en [docs/API.md](docs/API.md). Hay 22 operaciones
 documentadas en [docs/openapi.yaml](docs/openapi.yaml).
+
+![Swagger UI de la API](docs/screenshots/api-swagger.png)
+
+La captura se genera con `node tools/captura-api.mjs` contra una instancia local
+levantada con Docker Compose y datos de demostración. El script usa Edge
+(`channel: 'msedge'`), viewport 1440×900 y escala 2×, y espera a que Swagger UI
+termine de renderizar.
 
 ```powershell
 curl http://localhost:3000/api/health
@@ -75,10 +82,16 @@ Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
 
 ```powershell
 cd backend
-npm test                  # 103 pruebas unitarias + 26 de integración (se saltan sin base)
+npm test                  # 129 casos: 103 se ejecutan sin base; 26 de integración se omiten sin TEST_DATABASE_URL
 npm run test:coverage     # cobertura con c8 (services 100 %, schemas 99 %, middleware 91 %)
 npm run lint              # ESLint 9 (flat config)
 npm run format:check      # Prettier
+```
+
+Los enlaces relativos del README y de `docs/` se validan desde la raíz:
+
+```powershell
+node tools/verificar-enlaces.mjs
 ```
 
 Para correr la integración contra un PostgreSQL real:
@@ -90,7 +103,8 @@ npm run test:integration
 ```
 
 El CI corre lint, matriz de Node 22/24 con cobertura, integración con PostgreSQL
-y la construcción de la imagen Docker. CodeQL analiza el código en cada push.
+y la construcción de la imagen Docker. CodeQL analiza el código en cada push, en
+cada pull request y semanalmente.
 
 ## Seguridad
 
@@ -101,7 +115,8 @@ y la construcción de la imagen Docker. CodeQL analiza el código en cada push.
 - Autorización por propietario en libros (un libro ajeno responde 404) y rutas de admin protegidas.
 - Logs estructurados con `pino` y un `requestId` por petición.
 
-Detalle y modelo de amenazas: [SECURITY.md](SECURITY.md) y [docs/OPERACION.md](docs/OPERACION.md).
+Política de reporte: [SECURITY.md](SECURITY.md). Endurecimiento, variables y
+operación: [docs/OPERACION.md](docs/OPERACION.md).
 
 ## Arquitectura
 
@@ -144,9 +159,9 @@ volver a sembrar solo lo demo. Detalle: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md)
 ## Alcance y deuda técnica
 
 - Las portadas aceptan URL externa; no hay subida de archivos.
-- Los recursos de terceros (Bootstrap, Chart.js, jsPDF, Google Fonts) se cargan
-  por CDN y la CSP los permite explícitamente; vendorizarlos permitiría una CSP
-  más estricta.
+- El frontend sirve fuentes, estilos, scripts e imágenes desde `frontend/assets`;
+  no usa CDNs. La CSP todavía permite orígenes de CDN heredados, una deuda
+  registrada en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - No hay cola de trabajos ni envío de correos: la recuperación de contraseña no
   está implementada.
 - Las imágenes de arte clásico conservan su procedencia; revisá su licencia

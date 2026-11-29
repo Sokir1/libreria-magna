@@ -2,11 +2,12 @@
 
 API HTTP/JSON servida por el mismo proceso Express que entrega el frontend
 (`http://localhost:3000` por defecto). La autenticación se basa en la cookie de
-sesión `connect.sid`; no hay tokens ni cabecera `Authorization`.
+sesión `lm.sid`; no hay tokens ni cabecera `Authorization`.
 
-> Esta referencia describe la API endurecida: entrada validada con zod,
-> respuestas paginadas, permisos por propietario y errores homogéneos.
-> Los cambios de contrato para el frontend están resumidos al final.
+> Esta referencia describe la API real: entrada validada con zod, respuestas
+> paginadas, permisos por propietario y errores homogéneos. La especificación
+> OpenAPI equivalente está en [openapi.yaml](openapi.yaml) y se puede explorar en
+> `/api/docs` (ver [OPENAPI.md](OPENAPI.md)).
 
 ## Convenciones
 
@@ -30,9 +31,14 @@ sesión `connect.sid`; no hay tokens ni cabecera `Authorization`.
 }
 ```
 
-`detalles` solo aparece en errores de validación. `requestId` se incluye si un
-middleware de correlación previo define `req.id` o `req.requestId`; esta capa no
-lo genera.
+`detalles` solo aparece en errores de validación. La cabecera `X-Request-Id`
+viaja en todas las respuestas; los errores que pasan por el manejador central o
+por los helpers de los controladores incluyen ese mismo valor como `requestId`.
+Las guardas `requireAuth`/`requireAdmin` responden solo `{ error }`.
+
+- Las peticiones mutantes (`POST`, `PUT`, `PATCH`, `DELETE`) requieren el token
+  CSRF en la cabecera `x-csrf-token`. Se obtiene con `GET /api/csrf-token`; el
+  detalle del flujo está en [OPERACION.md](OPERACION.md#5-csrf).
 
 ### Códigos de estado
 
@@ -131,6 +137,10 @@ incluir al menos uno. Los campos no enviados conservan su valor.
 | 18 | `PUT` | `/api/users/:id/role` | Admin |
 | 19 | `DELETE` | `/api/users/:id` | Admin |
 
+Además de esas rutas de negocio, el proceso expone `GET /api/csrf-token`,
+`GET /api/docs` (Swagger UI) y `GET /api/docs.json`. La referencia interactiva
+está en [OPENAPI.md](OPENAPI.md).
+
 ---
 
 ## 1. Salud
@@ -207,7 +217,7 @@ el usuario sin contraseña.
 
 ### `POST /api/auth/logout`
 
-Destruye la sesión y limpia la cookie `connect.sid`.
+Destruye la sesión y limpia la cookie `lm.sid`.
 
 **200**
 
@@ -536,21 +546,20 @@ eliminarse a sí mismo.
 
 ---
 
-## 5. Cambios de contrato para el frontend
+## 5. Compatibilidad y evolución del contrato
 
-1. **Listados paginados.** `GET /api/books` y `GET /api/books/search` ahora
-   devuelven `{ data, meta }`; `GET /api/users` también. Los alias `books` y
-   `users` se mantienen temporalmente con la página actual, pero no deben
-   usarse para calcular totales: el total autoritativo está en `meta.total`.
-2. **IDOR cerrado.** Leer, editar o borrar el libro de otro usuario ahora
-   responde `404` (antes `403`). Para el cliente significa "no existe" en todos
-   los casos.
+1. **Listados paginados.** `GET /api/books` y `GET /api/books/search` devuelven
+   `{ data, meta }`; `GET /api/users` también. Los alias `books` y `users` se
+   mantienen temporalmente con la página actual, pero no deben usarse para
+   calcular totales: el total autoritativo está en `meta.total`.
+2. **Recursos ajenos.** Leer, editar o borrar el libro de otro usuario responde
+   `404`, no `403`, para no revelar su existencia.
 3. **Registro más estricto.** `password` exige mínimo 8, una letra y un número;
    `name` exige mínimo 2. Los errores llegan con `detalles` por campo.
 4. **Género controlado.** `genre` debe pertenecer al catálogo de la interfaz.
 5. **Errores homogéneos.** Los errores esperados siempre tienen `error`; los de
-   validación agregan `detalles: [{ campo, mensaje }]`.
-6. **Nuevo perfil.** `PUT /api/auth/profile` permite cambiar `name` y
-   `avatar_url`.
+   validación agregan `detalles: [{ campo, mensaje }]` y un `requestId`.
+6. **Perfil.** `PUT /api/auth/profile` permite cambiar `name` y `avatar_url`;
+   `role` y `email` no se modifican por esta vía.
 7. **Estadísticas.** `GET /api/books/stats` conserva las claves anteriores y
-   agrega `abandonados`.
+   agrega `abandonados`; el cálculo se hace en una sola consulta.

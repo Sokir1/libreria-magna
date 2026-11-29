@@ -1,8 +1,13 @@
 # Arquitectura de Librería Magna
 
-Documento de referencia para desarrolladores. Describe la aplicación tal como está implementada, no como se planea que sea. El estado del código corresponde al commit `267bc91`; los enlaces a ADR registran el porqué de las decisiones estructurales.
+Documento de referencia para desarrolladores. Describe la aplicación tal como está
+implementada, no como se planea que sea: el backend endurecido, la API documentada
+con OpenAPI 3.1 y el frontend estático rediseñado.
 
-Librería Magna es una aplicación web de biblioteca personal: catálogo de libros, seguimiento del estado de lectura, valoraciones, perfil y panel de administración de usuarios. Node.js 22, Express 4, PostgreSQL y un frontend estático en HTML, CSS y JavaScript sin framework ni paso de compilación.
+Librería Magna es una aplicación web de biblioteca personal: catálogo de libros,
+seguimiento del estado de lectura, valoraciones, perfil y panel de administración.
+Usa Node.js 22, Express 4, PostgreSQL y un frontend en HTML, CSS y JavaScript sin
+framework ni paso de compilación.
 
 ## 1. Vista de contexto
 
@@ -13,30 +18,37 @@ flowchart LR
     Sistema["Librería Magna<br/>Node.js 22 + Express 4<br/>frontend estático"]
     PostgreSQL[("PostgreSQL<br/>libreria_pablito")]
     Google["Google OAuth 2.0"]
-    CDN["CDNs públicos<br/>Bootstrap, Chart.js, jsPDF"]
 
-    Lector -->|"HTTP/HTTPS y cookie connect.sid"| Sistema
+    Lector -->|"HTTP/HTTPS y cookie lm.sid"| Sistema
     Admin -->|"HTTP/HTTPS, panel admin.html"| Sistema
     Sistema -->|"SQL parametrizado, TCP 5432"| PostgreSQL
     Sistema <-->|"OAuth 2.0 opcional"| Google
-    Sistema -->|"HTML que referencia recursos"| CDN
 ```
 
-- **Lector y administrador**: el lector se registra, inicia sesión y gestiona únicamente su catálogo; el administrador ve todos los libros y administra usuarios y roles desde `frontend/pages/admin.html`.
-- **PostgreSQL**: persistencia única. La base conserva el nombre histórico `libreria_pablito` (ver `backend/config/db.js`), aunque la aplicación se muestre como Librería Magna.
-- **Google OAuth**: proveedor de identidad opcional. Si `GOOGLE_CLIENT_ID` o `GOOGLE_CLIENT_SECRET` faltan, el acceso local sigue funcionando y el flujo de Google responde `503`.
+- **Lector y administrador**: comparten la misma aplicación. El lector gestiona
+  únicamente su catálogo; el administrador ve todos los libros y administra
+  usuarios y roles desde `frontend/pages/admin.html`.
+- **PostgreSQL**: persistencia de datos y de sesiones. La base conserva el nombre
+  histórico `libreria_pablito` por compatibilidad, aunque la aplicación se muestre
+  como Librería Magna.
+- **Google OAuth**: proveedor de identidad opcional. Si faltan las credenciales,
+  el acceso local sigue funcionando y el flujo de Google responde `503`.
+- **Sin CDNs**: las páginas, las fuentes, los estilos y los scripts se sirven desde
+  el mismo origen. La CSP todavía declara orígenes de CDN heredados como deuda
+  (ver sección 8), pero el frontend actual no los usa.
 
 ## 2. Vista de contenedores
 
 ```mermaid
 flowchart TB
     subgraph Cliente["Navegador del usuario"]
-        Frontend["Frontend estático<br/>frontend/pages, css y js"]
+        Frontend["Frontend estático<br/>9 páginas, CSS y JS vanilla"]
     end
 
     subgraph Proceso["Proceso Node.js 22"]
         Express["Express 4<br/>backend/app.js"]
-        Sesion["express-session<br/>MemoryStore"]
+        Docs["Swagger UI<br/>/api/docs"]
+        Sesion["express-session<br/>connect-pg-simple"]
         Passport["Passport<br/>Google OAuth"]
         Routers["Routers<br/>backend/routes"]
         Controladores["Controladores<br/>backend/controllers"]
@@ -44,14 +56,15 @@ flowchart TB
         Pool["Pool de pg<br/>backend/config/db.js"]
     end
 
-    PostgreSQL[("PostgreSQL")]
+    PostgreSQL[("PostgreSQL 16<br/>datos + tabla session")]
     Google["Google OAuth 2.0"]
-    CDN["CDNs públicos"]
 
     Frontend -->|"fetch('/api/...') same-origin"| Express
     Express -->|"sendFile y estáticos"| Frontend
+    Express --> Docs
     Express --> Sesion
     Express --> Passport
+    Sesion --> Pool
     Passport --> Pool
     Express --> Routers
     Routers --> Controladores
@@ -59,23 +72,41 @@ flowchart TB
     Servicios --> Pool
     Pool -->|"TCP 5432"| PostgreSQL
     Passport <-->|"OAuth 2.0"| Google
-    Frontend -.->|"scripts y estilos"| CDN
 ```
 
-El proceso Node.js es único: no hay servidor de frontend separado, proxy inverso ni workers. `backend/server.js` carga `dotenv` y hace `app.listen(PORT)` con `PORT` por defecto `3000`; `backend/app.js` exporta la aplicación ya configurada, lo que permite montarla en pruebas sin abrir el puerto fijo. `express-session` usa el `MemoryStore` que trae la librería si no se configura un store: las sesiones viven en la memoria del proceso y se pierden al reiniciarlo. El paquete `connect-pg-simple` está instalado, pero no se usa todavía.
+El proceso Node.js es único: no hay servidor de frontend separado ni workers.
+`backend/server.js` valida la configuración, crea un servidor HTTP explícito y
+hace `listen(PORT)`; `backend/app.js` exporta la aplicación ya configurada, lo que
+permite montarla en pruebas sin abrir el puerto fijo. Docker Compose agrega un
+contenedor `app` (Node 22 Alpine, usuario `node`) y un contenedor `db`
+(`postgres:16-alpine`) con volumen persistente y healthchecks.
+
+`express-session` persiste en PostgreSQL mediante `connect-pg-simple` en cuanto
+hay base configurada, con la tabla `session` creada automáticamente. Solo en
+desarrollo o pruebas sin base cae a `MemoryStore`, con un aviso explícito; en
+producción el proceso se niega a arrancar sin base configurada.
 
 ## 3. Recorrido de una petición
 
 ### 3.1 Orden de middlewares en `backend/app.js`
 
-1. Validación de `SESSION_SECRET` (mínimo 32 caracteres) al importar el módulo. Si falta o es corto, la aplicación no arranca.
-2. `app.disable('x-powered-by')` y parseo de cuerpos con `express.json()` y `express.urlencoded({ extended: true })`.
-3. `express-session`: cookie firmada `connect.sid`, 24 horas, `httpOnly`, `sameSite: 'lax'` y `secure` cuando `NODE_ENV === 'production'`.
-4. `passport.initialize()` y `passport.session()`: hidratan `req.user` a partir de la sesión de Passport.
-5. Estáticos: `/css`, `/js` y `/assets` apuntan a `frontend/` con `express.static`.
-6. Routers de API: `/api/auth`, `/api/books`, `/api/users`; además `/api/health` se declara directamente.
-7. Páginas: `/` sirve `index.html`; `/:page.html` sirve una página cuyo nombre coincida con `^[a-z\-]+$`.
-8. Cierre: no hay middleware CORS (frontend y API comparten origen y la prueba HTTP verifica que no se emite `Access-Control-Allow-Origin` ante un `Origin` arbitrario) ni catch-all de `/api` (una ruta desconocida cae en el 404 HTML por defecto); el manejador de errores de cuatro argumentos registra `err.message` y responde JSON con `err.status || 500`, y en producción oculta el mensaje.
+1. Configuración segura: `x-powered-by` desactivado y `trust proxy` según
+   `TRUST_PROXY`.
+2. `helmet` (CSP, CORP, referrer policy y HSTS en producción), `compression` y
+   `cookie-parser`.
+3. `pino-http`: asigna `req.log`, `req.id` y la cabecera `X-Request-Id`.
+4. Documentación de la API (`/api/docs`, `/api/docs.json`) antes del límite
+   global, para que abrir Swagger no consuma cupo.
+5. Límite global de 300 peticiones cada 15 minutos por IP.
+6. `express.json` y `express.urlencoded` con límite de 100 KB.
+7. `express-session` (cookie `lm.sid`) y Passport.
+8. `GET /api/csrf-token` y guard CSRF para métodos mutantes.
+9. Estáticos `/css`, `/js` y `/assets` con ETag y caché de un día en producción.
+10. Rutas `/api`, límites específicos y 404 JSON para `/api/*`.
+11. Páginas HTML y 404 JSON final.
+12. Manejador central de errores: respeta `err.status`/`err.statusCode`, no filtra
+    stack ni mensajes internos de un 5xx en producción y responde
+    `{ error, requestId }`.
 
 ### 3.2 `POST /api/auth/login`
 
@@ -91,42 +122,36 @@ sequenceDiagram
     participant P as pg Pool
     participant DB as PostgreSQL
 
-    N->>E: POST /api/auth/login {"email","password"}
-    E->>E: express.json() parsea el cuerpo
-    E->>S: carga sesión desde cookie connect.sid
+    N->>E: POST /api/auth/login + cookie lm.sid + x-csrf-token
+    E->>E: helmet, logs, límites y parsers
+    E->>S: carga sesión desde lm.sid
     S-->>E: req.session
+    E->>E: verifica token CSRF
     E->>R: enruta /api/auth/login
+    R->>R: validateBody(login) con zod
     R->>C: login(req, res, next)
-    alt Faltan email o password
-        C-->>N: 400 {"error":"Correo y contraseña son obligatorios"}
-    else Datos presentes
-        C->>V: findUserByEmail(email.toLowerCase())
-        V->>P: pool.query(SELECT * FROM users WHERE email = $1)
-        P->>DB: sentencia parametrizada
-        DB-->>P: fila o conjunto vacío
-        P-->>V: result.rows
-        V-->>C: user o null
-        alt Usuario inexistente
-            C-->>N: 401 {"error":"Correo o contraseña incorrectos"}
-        else Usuario existente
-            C->>V: validatePassword(password, user.password)
-            V->>V: bcrypt.compare
-            V-->>C: true o false
-            alt Contraseña correcta
-                C->>S: req.session.user = {id, name, email, role}
-                C-->>N: 200 {"message":"Sesión iniciada","user"}
-                S-->>N: Set-Cookie connect.sid
-            else Contraseña incorrecta
-                C-->>N: 401 {"error":"Correo o contraseña incorrectos"}
-            end
-        end
+    C->>V: findUserByEmail(email)
+    V->>P: SELECT * FROM users WHERE email = $1
+    P->>DB: sentencia parametrizada
+    DB-->>P: fila o conjunto vacío
+    P-->>V: result.rows
+    V-->>C: user o null
+    alt Credenciales incorrectas
+        C-->>N: 401 {"error":"Correo o contraseña incorrectos"}
+    else Credenciales válidas
+        C->>V: validatePassword(password, user.password)
+        V->>V: bcrypt.compare
+        V-->>C: true
+        C->>S: req.session.user = {id, name, email, role}
+        C-->>N: 200 {"message":"Sesión iniciada","user"}
+        S-->>N: Set-Cookie lm.sid
     end
 ```
 
-Notas del recorrido:
-
-- El controlador nunca toca SQL; `findUserByEmail` devuelve `SELECT *`, incluido el hash, que se compara con `bcrypt.compare` y nunca se incluye en la respuesta.
-- La sesión personalizada se guarda en `req.session.user`. La sesión de Passport (`req.session.passport`) existe en paralelo, pero `requireAuth` y los controladores leen solo `req.session.user`; `express-session` persiste el estado al finalizar la respuesta, en `MemoryStore` durante el desarrollo.
+El controlador no toca SQL: `findUserByEmail` devuelve también el hash, que se
+compara con `bcrypt.compare` y nunca se incluye en la respuesta. La sesión
+personalizada vive en `req.session.user`; la de Passport (`req.session.passport`)
+existe en paralelo para el flujo de Google.
 
 ### 3.3 `GET /api/books`
 
@@ -141,29 +166,37 @@ sequenceDiagram
     participant P as pg Pool
     participant DB as PostgreSQL
 
-    N->>E: GET /api/books con cookie connect.sid
-    E->>E: carga sesión y enruta /api/books
-    E->>A: requireAuth
+    N->>E: GET /api/books?page=1&limit=20&q=...&status=...
+    E->>A: carga lm.sid y aplica requireAuth
     alt Sin req.session.user
         A-->>N: 401 {"error":"Debes iniciar sesión para acceder"}
     else Sesión válida
         A->>C: next()
-        C->>C: lee req.session.user y req.query.all
-        C->>V: getBooks(user.id) o getBooks(null) si admin y all=true
-        V->>P: pool.query(...) parametrizada
-        P->>DB: SELECT sobre books
+        C->>C: validateQuery(consultaListado) coerciona page, limit, status
+        C->>V: getBooks({userId, page, limit, q, status, sort, order})
+        V->>P: SELECT COUNT(*) con los mismos filtros
+        P->>DB: consulta parametrizada
+        DB-->>P: total
+        V->>P: SELECT filas con ORDER BY y LIMIT/OFFSET
+        P->>DB: consulta parametrizada
         DB-->>P: filas
-        P-->>V: result.rows
-        V-->>C: libros
-        C-->>N: 200 {"books":[...]}
+        V-->>C: { rows, total }
+        C-->>N: 200 { data, meta, books }
     end
 ```
 
-El router de libros declara `/search` y `/stats` antes de `/:id`. Ese orden es funcional: si `/:id` se registrara primero, `search` y `stats` se interpretarían como identificadores. `GET /api/books/:id` hace la comprobación de propiedad en el controlador (404 si no existe, 403 si pertenece a otro usuario y el solicitante no es administrador), no en el router.
+`/search` se declara antes de `/:id` para que `search` y `stats` no se
+interpreten como identificadores. La comprobación de propiedad se hace en la
+misma sentencia SQL (`WHERE id = $1 AND (es_admin OR user_id = $2)`); si no hay
+fila, la respuesta es `404` y nunca `403`, para no revelar la existencia de
+recursos ajenos.
 
 ## 4. Modelo de datos
 
-El esquema vive en `backend/database/database.sql` y se aplica con `psql`; no hay sistema de migraciones. Son dos tablas y tres índices.
+El esquema vive en `backend/database/database.sql` y la migración incremental en
+`backend/database/migrations/001_indices_y_restricciones.sql`. No hay sistema de
+migraciones con versionado: ambas se aplican con `psql`, y la migración es
+idempotente.
 
 ```mermaid
 erDiagram
@@ -175,22 +208,22 @@ erDiagram
         varchar(150) email UK "NOT NULL, único"
         varchar(255) password "NOT NULL, hash bcrypt"
         varchar(20) role "CHECK user, admin o visitante; default user"
-        varchar(500) avatar_url "default cadena vacía"
-        timestamp created_at "default CURRENT_TIMESTAMP"
+        varchar(500) avatar_url "NOT NULL, default cadena vacía"
+        timestamp created_at "NOT NULL, default CURRENT_TIMESTAMP"
     }
 
     books {
         integer id PK "SERIAL"
         integer user_id FK "NOT NULL, ON DELETE CASCADE"
-        varchar(255) title "NOT NULL"
+        varchar(300) title "NOT NULL, 1..300 sin espacios solos"
         varchar(255) author "NOT NULL"
-        varchar(100) genre "default General"
+        varchar(100) genre "NOT NULL, default General"
         varchar(30) status "CHECK por_leer, leyendo, leido o abandonado"
-        integer rating "CHECK entre 0 y 5; admite NULL"
-        text notes "default cadena vacía"
-        varchar(500) cover_url "default cadena vacía"
-        timestamp created_at "default CURRENT_TIMESTAMP"
-        timestamp updated_at "default CURRENT_TIMESTAMP"
+        integer rating "NOT NULL, CHECK entre 0 y 5"
+        text notes "NOT NULL, default cadena vacía"
+        varchar(500) cover_url "NOT NULL, default cadena vacía"
+        timestamp created_at "NOT NULL, default CURRENT_TIMESTAMP"
+        timestamp updated_at "NOT NULL, default CURRENT_TIMESTAMP"
     }
 ```
 
@@ -198,66 +231,179 @@ Restricciones e índices relevantes:
 
 | Objeto | Definición | Efecto |
 | --- | --- | --- |
-| `users.email` | `VARCHAR(150) UNIQUE NOT NULL` | Impide duplicados; el registro comprueba antes con una consulta y además existe la restricción. |
-| `users.role` | `CHECK (role IN ('user','admin','visitante'))` | Solo tres roles válidos. El valor por defecto es `user`. |
+| `users.email` | `VARCHAR(150) UNIQUE NOT NULL` + `users_email_lowercase_check` | Impide duplicados y exige minúsculas. |
+| `users.role` | `CHECK (role IN ('user','admin','visitante'))` | Solo tres roles válidos; por defecto `user`. |
 | `books.user_id` | `REFERENCES users(id) ON DELETE CASCADE` | Al eliminar un usuario se eliminan sus libros. |
-| `books.status` | `CHECK (status IN ('por_leer','leyendo','leido','abandonado'))` | Valores de estado de lectura; por defecto `por_leer`. |
-| `books.rating` | `CHECK (rating >= 0 AND rating <= 5)` | Entero de 0 a 5; la columna permite `NULL`, aunque la aplicación suele usar `0` para «sin valorar». |
-| `idx_books_user_id`, `idx_books_status`, `idx_users_email` | índices sobre `books(user_id)`, `books(status)` y `users(email)` | `user_id` acelera el listado por propietario; `status` no se aprovecha hoy (las consultas filtran por usuario y estado juntos); `users(email)` es redundante porque `UNIQUE` ya crea un índice. |
+| `books.status` | `CHECK` con los cuatro estados | Por defecto `por_leer`. |
+| `books.rating` | `CHECK (rating BETWEEN 0 AND 5)` | Entero de 0 a 5; `0` significa «sin calificar». |
+| `books_title_length_check` | `char_length(title) BETWEEN 1 AND 300` | Evita títulos vacíos o demasiado largos. |
+| `idx_books_user_updated` | `(user_id, updated_at DESC)` | Listado por usuario y borrado en cascada. |
+| `idx_books_user_status` | `(user_id, status)` | Filtros por estado y estadísticas. |
+| `idx_books_updated_at` | `(updated_at DESC)` | Listado global del panel de administración. |
+| `idx_books_title_lower`, `idx_books_author_lower` | `LOWER(...)` | Comparaciones y prefijos. |
+| `idx_books_title_trgm`, `idx_books_author_trgm` | GIN `pg_trgm` (si la extensión existe) | Búsqueda `ILIKE '%texto%'`. |
 
-`updated_at` solo cambia cuando lo actualiza explícitamente `bookService.updateBook`; no hay trigger, y `created_at` y `updated_at` usan `TIMESTAMP` sin zona horaria. El archivo `backend/database/seed_admin.sql` inserta libros para `user_id = 1` pero no crea ese usuario: es un residuo de la versión académica y no forma parte de `npm run seed`. El seed soportado es `backend/database/seed.js`, que exige `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` (mínimo 12 caracteres), crea el administrador con bcrypt y no modifica cuentas existentes.
+`updated_at` solo cambia cuando lo actualiza explícitamente `bookService.updateBook`;
+no hay trigger. Las operaciones de escritura actuales tocan una sola tabla y son
+atómicas; si en el futuro se agrega auditoría o una operación multi-tabla, debe
+abrirse una transacción explícita. `backend/database/seed_admin.sql` es un residuo
+de la versión académica y no forma parte de `npm run seed`; el seed soportado es
+`backend/database/seed.js` (idempotente y con credenciales desde `.env`).
+
+Decisiones de la capa de datos:
+
+- Todo el SQL usa placeholders `$n`; `sort` se traduce con una lista blanca
+  (`updated_at`, `title`, `author`, `rating`), `order` solo admite `ASC`/`DESC` y
+  nunca se interpola entrada del cliente.
+- La búsqueda usa `ILIKE ... ESCAPE '\'` y escapa `%`, `_` y `\`, de modo que `q`
+  se interpreta literalmente.
+- `getBooks` y `getUsers` hacen una consulta de `COUNT(*)` y otra de filas con los
+  mismos filtros y valores; `getStats` resuelve total, estados y promedio en una
+  sola consulta con `COUNT(*) FILTER (WHERE ...)` y `AVG(...) FILTER (WHERE rating > 0)`.
+- Crear, actualizar y borrar un libro son sentencias atómicas; borrar un usuario
+  usa `ON DELETE CASCADE`. Para una consistencia estricta entre `COUNT` y página
+  podría usarse `REPEATABLE READ READ ONLY`, hoy no es necesario.
 
 ## 5. Capas y regla de dependencia
 
 | Directorio | Responsabilidad | Depende de |
 | --- | --- | --- |
-| `backend/routes` | Declarar método, ruta y middleware de autorización; conectar con un controlador. | `controllers`, `middleware` |
-| `backend/controllers` | Leer `req`, validar datos de entrada, decidir códigos HTTP y componer la respuesta JSON. No contiene SQL. | `services` |
-| `backend/services` | Lógica de negocio y acceso a datos con consultas parametrizadas. Único lugar que importa el pool. | `config/db` |
-| `backend/config` | Crear el pool de `pg` y configurar Passport. | librerías externas y `db` |
-| `backend/middleware` | Guardas reutilizables `requireAuth` y `requireAdmin` sobre `req.session.user`. | nada del proyecto |
-| `backend/database` | Esquema SQL y scripts de datos iniciales. | PostgreSQL |
-| `frontend` | Páginas, estilos y llamadas `fetch` a la API. No conoce servicios ni base de datos. | API HTTP |
+| `backend/routes` | Declarar método, ruta, autorización y validación; conectar con un controlador. | `controllers`, `middleware`, `schemas` |
+| `backend/controllers` | Leer `req`, decidir códigos HTTP y componer la respuesta JSON. No contiene SQL. | `services` |
+| `backend/services` | Lógica de negocio y acceso a datos con SQL parametrizado. Único lugar que importa el pool. | `config/db` |
+| `backend/schemas` | Esquemas zod de body, query y params, con mensajes en español. | `zod` |
+| `backend/middleware` | Seguridad, sesión, CSRF, límites, validación, 404 y errores. | librerías y `config` |
+| `backend/config` | Validación de entorno, pool de `pg` y Passport. | librerías externas |
+| `backend/lib` | Logger pino, almacén de sesiones y utilidades de infraestructura. | librerías externas |
+| `backend/database` | Esquema, migración y datos demo. | PostgreSQL |
+| `frontend` | Páginas, estilos y cliente API. No conoce servicios ni base de datos. | API HTTP |
 
-La regla es **routes → controllers → services → config/db**, siempre en una dirección. Un controlador no importa el pool y un servicio no conoce `req` ni `res`. `backend/app.js` es el punto de composición: importa routers, configura sesión y Passport y monta todo.
+La regla es **routes → controllers → services → config/db**, siempre en una
+dirección. Un controlador no importa el pool y un servicio no conoce `req` ni
+`res`. `backend/app.js` es el punto de composición.
 
-Excepciones reales a la regla: `backend/config/passport.js` consulta el pool directamente en la estrategia de Google (`SELECT` e `INSERT` sobre `users`) en lugar de reutilizar `authService`; `backend/database/seed.js` usa el pool directamente por ser un script operativo; y `backend/app.js` incluye el handler de `/api/health` y la entrega de páginas sin controlador.
+Excepciones reales: `backend/config/passport.js` consulta el pool directamente en
+la estrategia de Google; `backend/database/seed.js` usa el pool por ser un script
+operativo; y `backend/app.js` incluye `/api/health` y la entrega de páginas sin
+controlador. Para las pruebas unitarias, `backend/config/db.js` expone
+`getPool()`, `setPoolForTests()` y `resetPoolForTests()`; en producción `getPool()`
+devuelve siempre el pool real.
 
-La autorización tiene dos niveles: el router decide **si hay sesión o rol suficiente** (`requireAuth`, `requireAdmin`) y el controlador decide **si el recurso pertenece al usuario** (`book.user_id !== user.id`). La creación de libros no acepta `user_id` del cuerpo: lo toma de `req.session.user.id`.
+La autorización tiene dos niveles: el router decide si hay sesión o rol suficiente
+(`requireAuth`, `requireAdmin`) y el servicio/controlador decide si el recurso
+pertenece al usuario. La creación de libros no acepta `user_id` del cuerpo: lo toma
+de `req.session.user.id`. Un administrador puede usar `GET /api/books?all=true`
+para listar todos los libros sin paginar, una excepción legada del panel.
 
-## 6. Autenticación y autorización
+## 6. Autenticación, sesión y CSRF
 
 ### 6.1 Sesión en cookie
 
 | Aspecto | Implementación | Archivo |
 | --- | --- | --- |
-| Cookie y secreto | `connect.sid`, firmada con `SESSION_SECRET` obligatorio de 32+ caracteres | `backend/app.js` |
-| Vigencia y atributos | 24 horas (`maxAge`), `httpOnly`, `sameSite: 'lax'`, `secure` solo en producción | `backend/app.js` |
-| Almacenamiento | `MemoryStore` en memoria del proceso | `backend/app.js` |
+| Cookie y secreto | `lm.sid`, firmada con `SESSION_SECRET` obligatorio de 32+ caracteres | `backend/config/env.js`, `backend/lib/sessionStore.js` |
+| Vigencia y atributos | `SESSION_TTL_HORAS` (24 por defecto), `httpOnly`, `sameSite: 'lax'`, `secure` en producción | `backend/lib/sessionStore.js` |
+| Almacenamiento | PostgreSQL con `connect-pg-simple`; `MemoryStore` solo como respaldo local avisado | `backend/lib/sessionStore.js` |
 | Contenido | `req.session.user = { id, name, email, role }` | `backend/controllers/authController.js` |
-| Logout | `req.session.destroy()` y `clearCookie('connect.sid')` | `backend/controllers/authController.js` |
+| Logout | `req.session.destroy()` y `clearCookie('lm.sid')` | `backend/controllers/authController.js` |
 
-### 6.2 Passport y Google
+### 6.2 CSRF
 
-Passport se usa para Google OAuth, no para el login local; la estrategia solo se registra si existen ambas credenciales. `GET /api/auth/google/status` informa `{ configured: true|false }` para que el frontend decida si muestra el botón. `GET /api/auth/google` responde `503` si faltan credenciales; si están, redirige a Google con `scope: ['profile','email']` y `prompt: 'select_account'`. Google vuelve a `GET /api/auth/google/callback`: Passport busca el usuario por email y, si no existe, lo crea con rol `user`, `avatar_url` de Google y la contraseña literal `GOOGLE_AUTH_NO_PASSWORD` (un valor que nunca podrá coincidir con un hash bcrypt válido); `serializeUser` guarda `user.id` y `deserializeUser` recarga `id, name, email, role, avatar_url` desde PostgreSQL. Por último, el callback copia el usuario a `req.session.user` y redirige a `/dashboard.html`; si falla, redirige a `/login.html?error=google`.
+El patrón es double-submit cookie con `csrf-csrf`:
 
-Consecuencia: en una sesión iniciada con Google conviven `req.session.user` (usado por la aplicación) y `req.user` (hidratado por Passport). En el login local no se usa Passport; solo se escribe `req.session.user`.
+1. `GET /api/csrf-token` responde `{ csrfToken }` y fija la cookie `lm.csrf`
+   (`httpOnly`, `SameSite=Lax`, `Secure` en producción, `Cache-Control: no-store`).
+2. Cada `POST`, `PUT`, `PATCH` o `DELETE` debe enviar el token en la cabecera
+   `x-csrf-token`; la cookie viaja sola.
+3. El secreto CSRF se deriva con SHA-256 de `SESSION_SECRET`, no se reutiliza
+   directamente.
+4. `NODE_ENV=test` desactiva la verificación. Las rutas exentas explícitas son
+   `/api/csrf-token`, `/api/health` y el callback de Google.
+5. Un token inválido responde `403` con `{ error: "Token CSRF inválido o ausente",
+   requestId }`.
 
-### 6.3 Qué protege cada capa
+El frontend (`frontend/js/api.js`) pide el token, lo envía en las mutaciones y
+reintenta una vez si el `403` indica un problema de CSRF. Swagger UI hace lo mismo
+antes de cada operación mutante.
+
+### 6.3 Passport y Google
+
+La estrategia de Google solo se registra si existen ambas credenciales.
+`GET /api/auth/google/status` informa `{ configured: true|false }`;
+`GET /api/auth/google` responde `503` si faltan credenciales y, si están, redirige
+a Google con `scope: ['profile','email']` y `prompt: 'select_account'`. El callback
+busca el usuario por email y, si no existe, lo crea con rol `user` y
+`GOOGLE_AUTH_NO_PASSWORD` como contraseña centinela. `serializeUser` guarda
+`user.id` y `deserializeUser` recarga `id, name, email, role, avatar_url` desde
+PostgreSQL; el callback copia el usuario a `req.session.user` y redirige a
+`/dashboard.html`.
+
+### 6.4 Qué protege cada capa
 
 | Ruta | Middleware | Comprobación adicional |
 | --- | --- | --- |
-| `/api/health` y `/api/auth/register`, `login`, `logout` | Ninguno | `health` no consulta la base; las otras validan en el controlador y `logout` no exige sesión. |
-| `/api/auth/me` | Ninguno | El controlador responde `401` si no hay `req.session.user`. |
-| `/api/auth/google/status`, `/api/auth/google`, `/api/auth/google/callback` | Ninguno | Estado de configuración y flujo OAuth. |
-| `/api/books/*` | `requireAuth` | Propiedad en `getBookById`, `updateBook` y `deleteBook`; listado, búsqueda y estadísticas se filtran por `req.session.user.id`; la creación fuerza el `user_id` de la sesión. |
-| `/api/users/*` | `requireAdmin` | El administrador no puede eliminarse a sí mismo; puede cambiarse el rol a sí mismo (ver deuda). |
+| `/api/health`, `/api/auth/register`, `login`, `logout` | Ninguno | Validación zod en el router; `health` no consulta la base. |
+| `/api/auth/me`, `/api/auth/profile` | Ninguno | El controlador responde `401` sin `req.session.user`. |
+| `/api/auth/google*` | Ninguno | Estado de configuración y flujo OAuth. |
+| `/api/books/*` | `requireAuth` | Propiedad en SQL para leer, editar y borrar; listado, búsqueda y estadísticas filtran por la sesión. |
+| `/api/users/*` | `requireAdmin` | El administrador no puede eliminarse a sí mismo. |
 
-Un administrador puede usar `GET /api/books?all=true` para listar todos los libros con `owner_name`, y puede leer, editar o eliminar el libro de cualquier usuario. La búsqueda y las estadísticas no tienen variante «todos»: siempre se calculan sobre el usuario de la sesión, incluso para un administrador.
+## 7. Frontend
 
-No hay comprobación de propiedad basada en un `user_id` enviado por el cliente. Las rutas de libros actuales no presentan el IDOR que suele atribuirse a este tipo de proyecto; los riesgos vigentes son otros (rol obsoleto en sesión, autodemoción de administrador, ausencia de CSRF y de límites de intentos).
+El frontend no tiene framework, bundler ni paso de compilación. Son 9 páginas HTML
+en `frontend/pages/`, un sistema de diseño en `frontend/css/` y siete módulos JS en
+`frontend/js/`.
 
-## 7. Decisiones de arquitectura
+- **Cliente HTTP** (`api.js`): base `/api`, `credentials: 'same-origin'`, timeout de
+  10 s con `AbortController`, reintento único ante errores de red, normalización de
+  errores en `ApiError` (`status`, `message`, `requestId`, `detalles`), token CSRF
+  y manejo central de sesión expirada con redirección a `login.html`.
+- **Componentes** (`ui.js`): avisos con `aria-live`, confirmaciones con `<dialog>`,
+  esqueletos de carga, estados vacíos y validación de campos con
+  `aria-invalid`/`aria-describedby`.
+- **Catálogo**: búsqueda con debounce y cancelación, filtros con `aria-pressed`,
+  paginación local visible, preferencia de tamaño de página en `localStorage` y
+  exportación por impresión nativa (sin jsPDF).
+- **Accesibilidad**: `lang="es"`, un solo `h1`, enlace «Saltar al contenido», foco
+  visible de 2 px, imágenes con `alt` y `prefers-reduced-motion`.
+- **Tema**: tokens en `:root` y `[data-theme="dark"]`, tema claro cálido y oscuro
+  cálido, preferencia persistida y respeto inicial de `prefers-color-scheme`.
+- **Recursos locales**: fuentes WOFF2, fondos, portadas y `favicon.svg` en
+  `frontend/assets/`. La antigua dependencia de Bootstrap, Chart.js, jsPDF y
+  Google Fonts se eliminó; las ilustraciones clásicas conservan su procedencia.
+
+## 8. Deuda técnica conocida y hoja de ruta
+
+Los hallazgos siguientes se comprobaron en el código; se indica dónde vive el
+problema.
+
+| Deuda | Dónde | Impacto |
+| --- | --- | --- |
+| Columnas de usuario más angostas que la API | `backend/database/database.sql` | `users.name` es `VARCHAR(100)` y la API acepta 120; `users.email` es `VARCHAR(150)` y la API acepta 254. Un valor válido para zod pero más largo falla con SQLSTATE `22001` (400), no se guarda. |
+| Sesión no regenerada al autenticar | `backend/controllers/authController.js` | El id de sesión se mantiene entre el estado anónimo y el autenticado; conviene `req.session.regenerate()` en login, registro y callback de Google. |
+| Rol y nombre obsoletos en la sesión | `backend/middleware/auth.js` | `requireAdmin` lee `req.session.user.role`; un cambio de rol no rige hasta que la persona vuelve a iniciar sesión. |
+| Enlace de cuentas Google por email | `backend/config/passport.js` | Si ya existe una cuenta local con el mismo email, el primer inicio con Google se vincula sin verificación adicional; además se guarda una contraseña centinela no utilizable. |
+| CSP con orígenes de CDN heredados | `backend/middleware/security.js` | El frontend ya no carga CDNs, pero la CSP todavía los permite. Retirarlos permitiría una política más estricta. |
+| `?all=true` sin paginar | `backend/controllers/bookController.js` | Excepción legada para el panel de administración; con catálogos grandes conviene migrar a `meta.total` y paginar. |
+| Sin recuperación de contraseña ni envío de correos | `backend/` | No hay flujo de «olvidé mi contraseña»; una cuenta solo se recupera con acceso al correo o intervención manual en la base. |
+| Sin subida de archivos | `backend/`, `frontend/` | Las portadas aceptan URL externa; no hay almacenamiento propio de imágenes. |
+| Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |
+| Script SQL heredado | `backend/database/seed_admin.sql` | Inserta libros para `user_id = 1` sin crear el usuario; no se usa. |
+| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 26 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+
+Hoja de ruta, en orden de riesgo:
+
+1. Regenerar la sesión al autenticar y refrescar el rol desde la base (o invalidar
+   sesiones al cambiar roles).
+2. Alinear las columnas `users.name` y `users.email` con los límites de zod.
+3. Retirar los orígenes de CDN de la CSP y verificar el flujo de Google con
+   credenciales reales.
+4. Evaluar paginación para el listado global del administrador y un almacén
+   compartido de límites si se despliega en más de una instancia.
+5. Agregar recuperación de contraseña y subida de portadas si el producto lo
+   necesita.
+
+## 9. Decisiones de arquitectura
 
 | ADR | Decisión | Estado |
 | --- | --- | --- |
@@ -265,37 +411,23 @@ No hay comprobación de propiedad basada en un `user_id` enviado por el cliente.
 | [0002](adr/0002-postgresql-con-sql-directo.md) | PostgreSQL con `pg` y SQL directo, sin ORM | Aceptado |
 | [0003](adr/0003-autenticacion-por-sesion.md) | Autenticación por sesión en cookie; Passport solo para Google | Aceptado |
 | [0004](adr/0004-arquitectura-en-capas.md) | Separación routes / controllers / services | Aceptado |
-| [0005](adr/0005-sesiones-y-cookies.md) | Sesión de 24 h, cookie `httpOnly` y `sameSite=lax`; `MemoryStore` como deuda | Aceptado con deuda |
-| [0006](adr/0006-estrategia-de-pruebas.md) | Pruebas HTTP con `node:test` y `fetch`; integración con PostgreSQL pendiente | Aceptado con deuda |
+| [0005](adr/0005-sesiones-y-cookies.md) | Sesión de 24 h, cookie `httpOnly` y `sameSite=lax`; `MemoryStore` como deuda | Superado: la sesión actual usa PostgreSQL |
+| [0006](adr/0006-estrategia-de-pruebas.md) | Pruebas HTTP con `node:test` y plan de integración | Superado: unitarias, HTTP e integración implementadas |
 
-## 8. Deuda técnica conocida y hoja de ruta
+Los ADR 0005 y 0006 conservan el contexto de la decisión original y llevan una
+nota de vigencia; el estado actual está en este documento y en
+[OPERACION.md](OPERACION.md).
 
-Los hallazgos siguientes se comprobaron en el código; se indica el archivo donde vive el problema.
+## 10. Pruebas, documentación y despliegue
 
-| Deuda | Dónde | Impacto |
-| --- | --- | --- |
-| `MemoryStore` de `express-session` | `backend/app.js` | Las sesiones se pierden al reiniciar y no escalan a más de un proceso. `connect-pg-simple` está instalado pero sin usar. |
-| Sin protección CSRF | `backend/app.js` | `sameSite: 'lax'` reduce el riesgo de POST cruzados, pero no hay token CSRF ni verificación de `Origin`. `csrf-csrf` está instalado y no se usa. |
-| Sin `helmet`, rate limiting, compresión ni logs estructurados | `backend/app.js`, `backend/package.json` | Los paquetes están instalados pero no se montan; no hay cabeceras de seguridad, límite de intentos de login ni trazas con `pino`. |
-| Sin validación con esquema ni ids numéricos | `backend/controllers/*.js` | Validación manual. Un `status` fuera del `CHECK`, un `rating` fuera de 0–5 o un texto más largo que la columna provoca un `500` de PostgreSQL en vez de un `400`; un `id` no numérico también llega a PostgreSQL y produce `500`. `zod` está instalado y no se usa. |
-| Sesión no regenerada al autenticar | `backend/controllers/authController.js` | El id de sesión se mantiene entre el estado anónimo y el autenticado; conviene `req.session.regenerate()` en login y registro. |
-| Rol y nombre obsoletos en la sesión | `backend/controllers/authController.js`, `backend/middleware/auth.js` | `requireAdmin` lee `req.session.user.role`, copiado al iniciar sesión. Si un administrador cambia el rol de una persona, el cambio no rige hasta que esa persona vuelva a iniciar sesión. |
-| Autodemoción y borrado inexistente devuelven respuestas engañosas | `backend/controllers/userController.js` | `PUT /api/users/:id/role` permite que un administrador se cambie el rol a sí mismo (el frontend oculta el control, la API no); `DELETE` responde `200` aunque el usuario no exista porque no comprueba filas afectadas. |
-| Sin paginación y estadísticas con cinco consultas | `backend/services/bookService.js` | `getBooks` y `searchBooks` devuelven todas las filas; `getStats` ejecuta cinco `SELECT COUNT/AVG` en serie y podría resolverse con una sola consulta agregada. |
-| Búsqueda sin escapar comodines | `backend/services/bookService.js` | `%` y `_` del texto buscado se interpretan como comodines de `LIKE`; una búsqueda de `%` devuelve todo. |
-| El administrador no puede buscar en todos los libros | `backend/controllers/bookController.js`, `frontend/js/books.js` | Con «ver todos» activo, la caja de búsqueda llama a `/api/books/search`, que siempre filtra por el administrador; el resultado contradice el filtro visible. |
-| Enlace de cuentas Google y contraseña centinela | `backend/config/passport.js` | Si ya existe una cuenta local con el mismo email, el primer inicio con Google se vincula a ella sin verificación ni aviso; además se guarda `GOOGLE_AUTH_NO_PASSWORD` en `users.password`, un valor que no es un hash bcrypt y hace fallar el login local de esa cuenta. |
-| Sin `trust proxy` | `backend/app.js` | En producción `secure: true` exige HTTPS; detrás de un proxy inverso sin `app.set('trust proxy', 1)` la cookie segura puede no establecerse. |
-| Pruebas limitadas y lint sin configuración | `backend/test/http.test.js`, `backend/package.json` | Cinco pruebas HTTP sin base de datos que no cubren registro, login, CRUD ni permisos; además el script `npm run lint` existe pero no hay `eslint.config.js`, por lo que ESLint 9 termina con error. |
-| Script SQL heredado | `backend/database/seed_admin.sql` | Inserta libros para `user_id = 1` sin crear el usuario; puede fallar por clave foránea. |
-| Sin cola de trabajos ni procesos en segundo plano | `backend/` | Hoy no hay operaciones asíncronas, pero una importación masiva o un envío de correo bloquearía el ciclo de la petición; no existe worker ni cola. |
-
-Hoja de ruta propuesta, en orden de riesgo:
-
-1. Reemplazar `MemoryStore` por `connect-pg-simple` o Redis y añadir `req.session.regenerate()` al autenticar.
-2. Montar `helmet`, `express-rate-limit` en `/api/auth` y una política CSRF; validar cuerpos con `zod`.
-3. Corregir la autodemoción, devolver `404` al borrar usuarios inexistentes, validar ids numéricos y resolver la búsqueda del administrador sobre todos los libros.
-4. Añadir paginación y una consulta agregada para las estadísticas; indexar `(user_id, status)` si el volumen lo justifica.
-5. Completar pruebas de servicios y de integración con PostgreSQL (`pg-mem` o una base efímera), ejecutar lint en CI y resolver la deuda de UI (dependencias locales, estados de carga/error y foco visible).
-
-La referencia completa de la API está en [API.md](API.md); el vocabulario del dominio, en [GLOSARIO.md](GLOSARIO.md).
+- **Pruebas**: `node:test` con 129 casos (103 se ejecutan sin base y 26 de
+  integración con PostgreSQL real). La estrategia y la cobertura están en
+  [PRUEBAS.md](PRUEBAS.md) y [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
+- **Calidad**: ESLint 9 con flat config y Prettier; el CI ejecuta lint, la matriz
+  Node 22/24 con cobertura y la suite de integración contra PostgreSQL 16.
+- **API**: la especificación canónica es [openapi.yaml](openapi.yaml), servida como
+  Swagger UI en `/api/docs` y como JSON en `/api/docs.json`. La referencia escrita
+  está en [API.md](API.md) y el mantenimiento de la spec en [OPENAPI.md](OPENAPI.md).
+- **Operación**: variables de entorno, despliegue, logs, límites y apagado ordenado
+  en [OPERACION.md](OPERACION.md); Docker en [DOCKER.md](DOCKER.md).
+- **Seguridad**: política de reporte en [SECURITY.md](../SECURITY.md).

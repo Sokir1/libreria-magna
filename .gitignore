@@ -12,3 +12,6 @@ __pycache__/
 .vscode/
 .DS_Store
 Thumbs.db
+coverage/
+.nyc_output/
+backend/test/.tmp-env-*/

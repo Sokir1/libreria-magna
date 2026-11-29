@@ -1,39 +1,58 @@
-# Pruebas unitarias del backend
+# Pruebas de Librería Magna
 
-Documento de la suite unitaria de Librería Magna. Describe qué se prueba, cómo
-ejecutarla, la cobertura medida y qué queda reservado para la suite de
-integración. La suite usa `node:test` y `node:assert/strict`, sin dependencias
-nuevas.
+Estrategia de pruebas del proyecto: suite unitaria sin base de datos, pruebas HTTP
+de caja negra y suite de integración contra PostgreSQL real. Todas usan el runner
+nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 
-## 1. Alcance
+## 1. Capas de prueba
 
-La suite unitaria no abre conexiones de red ni toca una base PostgreSQL real.
-Los servicios reciben un pool falso (`backend/test/helpers/fakePool.js`) que
-registra cada consulta y devuelve resultados preparados. Las pruebas de
-`config/env.js` y del manejador de errores en producción arrancan procesos hijos
-aislados, también sin red.
+| Capa | Ubicación | Base de datos | Qué valida |
+| --- | --- | --- | --- |
+| Unitaria | `backend/test/unit/` | No, pool falso | Esquemas zod, servicios, middleware y validación de entorno. |
+| HTTP | `backend/test/http.test.js` | No | Arranque de Express, estáticos, rutas privadas, validación temprana y CORS. |
+| Integración | `backend/test/integration/` | PostgreSQL 16 real | Sesión, CSRF, límites, permisos, CRUD y restricciones del motor. |
 
-| Archivo                         | Casos | Qué verifica                                                                                                                                                                                                               |
-| ------------------------------- | ----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/unit/schemas.test.js`     |    41 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, ids y mensajes en español.                              |
-| `test/unit/bookService.test.js` |    20 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` en una sola consulta y propagación de errores del pool.                     |
-| `test/unit/authService.test.js` |    12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil.                                                  |
-| `test/unit/middleware.test.js`  |    16 | `requireAuth`/`requireAdmin` (401/403/next), `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
-| `test/unit/env.test.js`         |     6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores.                                                 |
-| `test/helpers/fakePool.js`      |     — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`.                                                                                                                                             |
-| `test/http.test.js`             |     5 | Suite HTTP preexistente; no se modificó y debe seguir en verde.                                                                                                                                                            |
+`npm test` ejecuta las tres capas. Si `TEST_DATABASE_URL` no está definida, las 26
+pruebas de integración se omiten y el resultado sigue en verde:
 
-Se agregaron **95 pruebas unitarias**. `npm test` informa 101 entradas porque
-también ejecuta las 5 pruebas HTTP y porque `node:test` lista el archivo auxiliar
-`test/helpers/fakePool.js` como un archivo de prueba sin casos propios.
+```text
+ℹ tests 129
+ℹ pass 103
+ℹ fail 0
+ℹ skipped 26
+```
 
-## 2. Cómo ejecutar
+Los 103 casos que pasan son 100 pruebas reales (95 unitarias + 5 HTTP) y 3
+archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
+`test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
+no declaren casos propios.
+
+## 2. Suite unitaria y HTTP
+
+La suite sin base no abre conexiones de red ni toca PostgreSQL. Los servicios
+reciben un pool falso (`backend/test/helpers/fakePool.js`) que registra cada
+consulta y devuelve resultados preparados. Las pruebas de `config/env.js` y del
+manejador de errores en producción arrancan procesos hijos aislados.
+
+| Archivo | Casos | Qué verifica |
+| --- | ---: | --- |
+| `test/unit/schemas.test.js` | 41 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, ids y mensajes en español. |
+| `test/unit/bookService.test.js` | 20 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` en una sola consulta y propagación de errores del pool. |
+| `test/unit/authService.test.js` | 12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
+| `test/unit/middleware.test.js` | 16 | `requireAuth`/`requireAdmin` (401/403/next), `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
+| `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
+| `test/http.test.js` | 5 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base y ausencia de CORS para orígenes arbitrarios. |
+| `test/helpers/fakePool.js` | — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`. |
+
+## 3. Cómo ejecutar
 
 ```powershell
 cd backend
-npm ci            # solo la primera vez
-npm test
-npm run test:coverage
+npm ci                  # solo la primera vez
+npm test                # unitarias + HTTP + integración (omitida sin base)
+npm run test:coverage   # cobertura con c8
+npm run lint            # ESLint 9 (flat config)
+npm run format:check    # Prettier
 ```
 
 Para ejecutar un solo archivo:
@@ -47,7 +66,17 @@ define un `SESSION_SECRET` de pruebas antes del `require`. La validación de
 entorno se prueba en procesos hijos con un `.env` temporal, de modo que un `.env`
 real en `backend/` no altera los resultados.
 
-## 3. Costura de pruebas
+La suite de integración necesita PostgreSQL y se explica en
+[PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md). En resumen:
+
+```powershell
+docker run -d --name lib-it -e POSTGRES_PASSWORD=test -e POSTGRES_DB=libreria_it -p 55433:5432 postgres:16-alpine
+$env:TEST_DATABASE_URL = 'postgres://postgres:test@127.0.0.1:55433/libreria_it'
+cd backend
+npm run test:integration
+```
+
+## 4. Costura de pruebas
 
 Para poder sustituir PostgreSQL sin tocar controladores ni rutas,
 `backend/config/db.js` conserva el `Pool` original como export y agrega:
@@ -57,11 +86,8 @@ Para poder sustituir PostgreSQL sin tocar controladores ni rutas,
 - `resetPoolForTests()`: restaura el pool original.
 
 Los servicios llaman a `getPool().query(...)`. El comportamiento en producción no
-cambia: sin llamadas a `setPoolForTests`, `getPool()` devuelve el pool real.
-`backend/test/http.test.js` sigue funcionando porque el módulo exporta el mismo
-`Pool` de siempre y `pool.end()` continúa disponible.
-
-El pool falso devuelve la forma de `pg` (`{ rows, rowCount }`) y expone:
+cambia: sin llamadas a `setPoolForTests`, `getPool()` devuelve el pool real. El
+pool falso devuelve la forma de `pg` (`{ rows, rowCount }`) y expone:
 
 ```js
 const { crearFakePool } = require('../helpers/fakePool');
@@ -74,7 +100,7 @@ pool.llamadas; // [{ sql, params }, ...]
 pool.reset(); // limpia llamadas, cola y handler
 ```
 
-## 4. Cobertura
+## 5. Cobertura
 
 Comando y salida tomados de `npm run test:coverage` (c8, Node 24):
 
@@ -82,70 +108,85 @@ Comando y salida tomados de `npm run test:coverage` (c8, Node 24):
 services/   líneas 100.00 %   ramas 98.66 %   funciones 100.00 %
 schemas/    líneas  99.41 %   ramas 91.66 %   funciones 100.00 %
 middleware/ líneas  91.00 %   ramas 92.50 %   funciones  70.00 %
-global      líneas  82.35 %   ramas 87.09 %   funciones  64.70 %
+global      líneas  81.85 %   ramas 86.03 %   funciones  63.63 %
 ```
 
-| Directorio / archivo      | % Líneas | % Ramas | % Funciones |
-| ------------------------- | -------: | ------: | ----------: |
-| `services/`               |   100.00 |   98.66 |      100.00 |
-| `services/authService.js` |   100.00 |  100.00 |      100.00 |
-| `services/bookService.js` |   100.00 |  100.00 |      100.00 |
-| `services/sql.js`         |   100.00 |   83.33 |      100.00 |
-| `schemas/`                |    99.41 |   91.66 |      100.00 |
-| `schemas/auth.js`         |   100.00 |  100.00 |      100.00 |
-| `schemas/books.js`        |   100.00 |   83.33 |      100.00 |
-| `schemas/comunes.js`      |    98.16 |   90.90 |      100.00 |
-| `schemas/index.js`        |   100.00 |  100.00 |      100.00 |
-| `schemas/users.js`        |   100.00 |  100.00 |      100.00 |
-| `middleware/`             |    91.00 |   92.50 |       70.00 |
-| `middleware/auth.js`      |   100.00 |  100.00 |      100.00 |
-| `middleware/validate.js`  |   100.00 |   95.65 |      100.00 |
-| `middleware/security.js`  |   100.00 |  100.00 |      100.00 |
-| `middleware/rateLimit.js` |   100.00 |   75.00 |       66.66 |
-| `middleware/csrf.js`      |    68.65 |   66.66 |       20.00 |
-| `middleware/notFound.js`  |    53.84 |  100.00 |        0.00 |
+| Directorio / archivo | % Líneas | % Ramas | % Funciones |
+| --- | ---: | ---: | ---: |
+| `services/` | 100.00 | 98.66 | 100.00 |
+| `services/authService.js` | 100.00 | 100.00 | 100.00 |
+| `services/bookService.js` | 100.00 | 100.00 | 100.00 |
+| `services/sql.js` | 100.00 | 83.33 | 100.00 |
+| `schemas/` | 99.41 | 91.66 | 100.00 |
+| `schemas/auth.js` | 100.00 | 100.00 | 100.00 |
+| `schemas/books.js` | 100.00 | 83.33 | 100.00 |
+| `schemas/comunes.js` | 98.16 | 90.90 | 100.00 |
+| `schemas/index.js` | 100.00 | 100.00 | 100.00 |
+| `schemas/users.js` | 100.00 | 100.00 | 100.00 |
+| `middleware/` | 91.00 | 92.50 | 70.00 |
+| `middleware/auth.js` | 100.00 | 100.00 | 100.00 |
+| `middleware/validate.js` | 100.00 | 95.65 | 100.00 |
+| `middleware/security.js` | 100.00 | 100.00 | 100.00 |
+| `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
+| `middleware/csrf.js` | 68.65 | 66.66 | 20.00 |
+| `middleware/notFound.js` | 53.84 | 100.00 | 0.00 |
 
 El objetivo de **≥ 70 % de líneas** en `services/`, `schemas/` y `middleware/` se
 cumple: 100 %, 99.41 % y 91 % respectivamente. `csrf.js` y `notFound.js` tienen
 cobertura de líneas baja porque su comportamiento depende de una petición HTTP
 real (cookies, cabecera CSRF, 404 de Express); se ejercitan en la suite de
-integración, no en esta suite unitaria. `npm run test:coverage` no define umbral
-bloqueante: c8 informa y no falla por cobertura.
+integración. `npm run test:coverage` no define umbral bloqueante: c8 informa y no
+falla por cobertura.
 
-## 5. Qué queda para la suite de integración
+## 6. Qué cubre la suite de integración
 
-- PostgreSQL real: ejecutar `database/database.sql` y
-  `database/migrations/001_indices_y_restricciones.sql`, comprobar restricciones
-  (`books_rating_check`, `books_status_check`, `users_email_lowercase_check`),
-  `ON DELETE CASCADE`, índices y el comportamiento real de `ILIKE ... ESCAPE`.
-- Errores de PostgreSQL que el pool falso no reproduce: violación de unicidad
-  `23505` en la carrera de registro y truncamiento `22001`.
-- Flujo HTTP completo con sesión y cookie `lm.sid`: registro, login, logout,
-  perfil, expiración y `connect-pg-simple`.
-- CSRF de extremo a extremo: `GET /api/csrf-token`, envío de `x-csrf-token`,
-  rechazo 403 y rutas exentas.
-- Límites de peticiones, cabeceras de helmet/CSP, compresión, CORS y respuestas
-  404/405 reales.
-- Google OAuth con un proveedor simulado y las rutas `/api/auth/google*`.
-- Arranque de `server.js` con configuración inválida, base no disponible y
-  apagado ordenado; `database/seed.js` idempotente.
-- Pruebas de frontend/E2E (Playwright) para las páginas y los flujos de usuario.
+La suite de [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md) levanta PostgreSQL
+real y cubre 26 casos: registro, login, sesión, logout, perfil, CRUD de libros,
+paginación, búsqueda, aislamiento entre usuarios, 404 para recursos ajenos,
+estadísticas, cabeceras de helmet, CSRF real en un proceso hijo, límites de login
+y rutas de administración. El CI la ejecuta contra un servicio `postgres:16` en
+cada PR y en cada push a `main`.
 
-## 6. Hallazgos que no se corrigen en esta tarea
+Quedan fuera de la automatización:
 
-La suite dejó a la vista dos comportamientos que conviene revisar por separado:
+- Google OAuth con credenciales reales (solo se prueba el estado público y el
+  rechazo cuando no está configurado).
+- Pruebas E2E de navegador mantenidas en el repositorio; la captura de Swagger se
+  genera con `tools/captura-api.mjs` contra una instancia real, pero no forma
+  parte de `npm test`.
+- Rendimiento y carga.
 
-1. **Logout borra otra cookie.** `backend/controllers/authController.js:66`
-   ejecuta `res.clearCookie('connect.sid')`, pero la sesión usa el nombre
-   `lm.sid` (`backend/config/env.js:240` y `backend/lib/sessionStore.js:43`). La
-   sesión se destruye en el servidor, pero el navegador conserva la cookie
-   `lm.sid`. La referencia de API también menciona `connect.sid`.
-2. **El mensaje «El id es obligatorio» es inalcanzable.**
-   `backend/schemas/comunes.js:86-94` declara el mensaje
-   `required_error: 'El id es obligatorio'`; sin embargo, `z.coerce.number()`
-   convierte `undefined` en `NaN` antes de esa validación, así que un `id`
-   ausente responde «El id debe ser numérico». El caso está cubierto con el
-   mensaje real.
+## 7. Verificación de enlaces
 
-No se modificaron controladores, rutas ni `package.json` para corregirlos. El
-único cambio en `services/*.js` es la costura `getPool()` descrita arriba.
+Los enlaces relativos del README y de `docs/` se comprueban con un script corto:
+
+```powershell
+node tools/verificar-enlaces.mjs
+```
+
+El script recorre `README.md` y todos los `.md` de `docs/`, extrae los destinos de
+la forma `](...)`, ignora enlaces externos, anclas y el contenido de bloques de
+código, y verifica con `fs.existsSync` que cada archivo o directorio relativo
+exista. Sale con código 1 y lista los enlaces rotos si encuentra alguno. También
+acepta rutas concretas:
+
+```powershell
+node tools/verificar-enlaces.mjs README.md docs/OPERACION.md
+```
+
+Conviene ejecutarlo después de renombrar o mover documentos, y antes de cerrar un
+cambio que toque enlaces. El resultado esperado en el estado actual es:
+
+```text
+OK: N enlaces relativos en M archivos.
+```
+
+## 8. Integración continua
+
+- **Lint**: `npm run lint` en Node 22.
+- **Pruebas**: `npm run test:coverage` en Node 22 y 24, con resumen de cobertura y
+  artefacto `lcov`.
+- **Integración**: servicio PostgreSQL 16, arranque de la app y
+  `npm run test:integration`.
+- **Docker**: construcción de la imagen en push a `main`.
+- **CodeQL**: análisis en push, PR y semanalmente.

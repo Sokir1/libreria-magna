@@ -82,10 +82,9 @@ en el contenedor mediante `env_file`.
 | `GOOGLE_CLIENT_ID` | No | vacío | OAuth de Google; opcional. |
 | `GOOGLE_CLIENT_SECRET` | No | vacío | OAuth de Google; opcional. |
 
-`backend/config/db.js` lee `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y
-`DB_NAME`; Compose los define automáticamente a partir de las variables
-`POSTGRES_*` y apunta `DB_HOST` a `db`. La aplicación no lee `DATABASE_URL`, así
-que no la configures esperando que tenga efecto.
+`backend/config/db.js` acepta `DATABASE_URL` (tiene prioridad) o las variables
+`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y `DB_NAME`. Compose define estas
+últimas a partir de las variables `POSTGRES_*` y apunta `DB_HOST` a `db`.
 
 Genera un secreto propio (no uses el valor de ejemplo):
 
