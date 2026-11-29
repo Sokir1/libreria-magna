@@ -1,66 +1,134 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
- <meta charset="UTF-8">
- <meta name="viewport" content="width=device-width, initial-scale=1.0">
- <title>Mis Libros | Librería Magna</title>
- <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
- <link rel="stylesheet" href="/css/styles.css">
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Catálogo personal de libros: busca, filtra y organiza tus lecturas en Librería Magna.">
+  <meta name="theme-color" content="#f6efe3">
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <title>Catálogo | Librería Magna</title>
+  <script src="/js/tema-inicial.js"></script>
+  <link rel="preload" href="/assets/fonts/cormorant-garamond-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/styles.css">
   <link rel="stylesheet" href="/css/dark-theme.css">
-  <!-- jsPDF for PDF export (Mejora 3) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.3/jspdf.plugin.autotable.min.js"></script>
 </head>
-<body class="app-page" style="--page-brightness: 0.48;">
- <header id="navbar"></header>
+<body class="pagina pagina--app pagina--catalogo">
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <header id="navbar" class="cabecera"></header>
 
- <main class="container py-4">
-   <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-     <h2 class="mb-0">📚 Mis Libros</h2>
-     <div class="d-flex gap-2">
-       <!-- Botón Exportar PDF (Mejora 3) -->
-       <button class="btn btn-success" id="btn-export-pdf" onclick="exportBooksPDF()" title="Exportar biblioteca a PDF">
-         📄 Exportar PDF
-       </button>
-       <a href="create-item.html" class="btn btn-primary">+ Agregar libro</a>
-     </div>
-   </div>
+  <main id="contenido" class="contenedor pagina__contenido" tabindex="-1">
+    <header class="pagina__cabecera pagina__cabecera--fila">
+      <div>
+        <p class="sobrelinea">Mi biblioteca</p>
+        <h1>Catálogo</h1>
+        <p class="pagina__intro">Todos tus libros, ordenados por la última vez que los abriste.</p>
+      </div>
+      <div class="pagina__acciones">
+        <button class="boton boton--fantasma" type="button" id="btn-export-pdf" aria-label="Imprimir el catálogo completo">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false">
+            <path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="1"/><path d="M6 15h12v6H6z"/>
+          </svg>
+          Imprimir catálogo
+        </button>
+        <a class="boton boton--primario" href="create-item.html">
+          <span aria-hidden="true">+</span> Agregar libro
+        </a>
+      </div>
+    </header>
 
-   <!-- Búsqueda -->
-   <div class="search-box mb-3">
-     <input type="text" class="form-control" id="search-input" placeholder="Buscar por título o autor...">
-     <span class="search-icon">🔍</span>
-   </div>
+    <div id="catalogo-error" class="alerta alerta--error" role="alert" hidden></div>
 
-   <!-- Filtros por estado -->
-   <div class="filtros">
-     <button class="btn btn-sm btn-primary active" data-filter="todos" data-bg="/assets/img/Michelangelo_-_Creation_of_Adam_(cropped).jpg">Todos</button>
-     <button class="btn btn-sm btn-outline-primary" data-filter="por_leer" data-bg="/assets/img/Estado Salvaje.jpg">Por leer</button>
-     <button class="btn btn-sm btn-outline-primary" data-filter="leyendo" data-bg="/assets/img/El estado arcádico o pastoral.jpg">Leyendo</button>
-     <button class="btn btn-sm btn-outline-primary" data-filter="leido" data-bg="/assets/img/La consumación del imperio.jpg">Leídos</button>
-     <button class="btn btn-sm btn-outline-primary" data-filter="abandonado" data-bg="/assets/img/Desolación.jpg">Abandonados</button>
-   </div>
+    <section class="panel catalogo__panel" aria-labelledby="busqueda-titulo">
+      <h2 id="busqueda-titulo" class="sr-only">Buscar y filtrar el catálogo</h2>
 
-   <!-- Admin: toggle para ver todos -->
-   <div class="form-check mb-3" id="admin-toggle" style="display:none;">
-     <input class="form-check-input" type="checkbox" id="check-todos">
-     <label class="form-check-label" for="check-todos">Ver libros de todos los usuarios (admin)</label>
-   </div>
+      <div class="buscador" role="search" aria-label="Buscar en el catálogo">
+        <label for="search-input">Buscar por título o autor</label>
+        <div class="buscador__control">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false">
+            <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+          </svg>
+          <input
+            class="campo__control"
+            type="search"
+            id="search-input"
+            name="q"
+            placeholder="Título o autor…"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="search-ayuda">
+        </div>
+        <p class="campo__ayuda" id="search-ayuda">Los resultados se actualizan mientras escribes.</p>
+      </div>
 
-   <!-- Grid de libros -->
-   <div class="row g-3" id="books-container">
-     <div class="col-12 text-center py-5 text-suave" id="loading-msg">
-       <div class="spinner-border text-primary" role="status"></div>
-       <p class="mt-2">Cargando libros...</p>
-     </div>
-   </div>
- </main>
+      <div class="filtros" role="group" aria-label="Filtrar por estado de lectura">
+        <button class="filtro filtro--activo" type="button" data-filter="todos" aria-pressed="true">Todos</button>
+        <button class="filtro" type="button" data-filter="por_leer" aria-pressed="false">Por leer</button>
+        <button class="filtro" type="button" data-filter="leyendo" aria-pressed="false">Leyendo</button>
+        <button class="filtro" type="button" data-filter="leido" aria-pressed="false">Leídos</button>
+        <button class="filtro" type="button" data-filter="abandonado" aria-pressed="false">Abandonados</button>
+      </div>
 
- <div id="footer"></div>
+      <label class="opcion-admin" id="admin-toggle" hidden>
+        <input type="checkbox" id="check-todos">
+        <span>Ver libros de todos los usuarios</span>
+      </label>
+    </section>
 
- <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
- <script src="/js/main.js"></script>
- <script src="/js/books.js"></script>
+    <div class="catalogo__resumen">
+      <p id="catalogo-contador" class="texto-suave" role="status" aria-live="polite">Cargando libros…</p>
+    </div>
+
+    <section aria-labelledby="resultados-titulo">
+      <h2 id="resultados-titulo" class="sr-only">Resultados del catálogo</h2>
+      <div id="books-container" class="rejilla-libros" tabindex="-1" aria-label="Libros del catálogo" aria-busy="true">
+        <div class="esqueleto-tarjeta" aria-hidden="true">
+          <div class="esqueleto esqueleto--portada"></div>
+          <div class="esqueleto-tarjeta__cuerpo">
+            <div class="esqueleto esqueleto--linea esqueleto--titulo"></div>
+            <div class="esqueleto esqueleto--linea esqueleto--corto"></div>
+            <div class="esqueleto esqueleto--insignia"></div>
+          </div>
+        </div>
+        <div class="esqueleto-tarjeta" aria-hidden="true">
+          <div class="esqueleto esqueleto--portada"></div>
+          <div class="esqueleto-tarjeta__cuerpo">
+            <div class="esqueleto esqueleto--linea esqueleto--titulo"></div>
+            <div class="esqueleto esqueleto--linea esqueleto--corto"></div>
+            <div class="esqueleto esqueleto--insignia"></div>
+          </div>
+        </div>
+        <div class="esqueleto-tarjeta" aria-hidden="true">
+          <div class="esqueleto esqueleto--portada"></div>
+          <div class="esqueleto-tarjeta__cuerpo">
+            <div class="esqueleto esqueleto--linea esqueleto--titulo"></div>
+            <div class="esqueleto esqueleto--linea esqueleto--corto"></div>
+            <div class="esqueleto esqueleto--insignia"></div>
+          </div>
+        </div>
+        <div class="esqueleto-tarjeta" aria-hidden="true">
+          <div class="esqueleto esqueleto--portada"></div>
+          <div class="esqueleto-tarjeta__cuerpo">
+            <div class="esqueleto esqueleto--linea esqueleto--titulo"></div>
+            <div class="esqueleto esqueleto--linea esqueleto--corto"></div>
+            <div class="esqueleto esqueleto--insignia"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <nav id="paginacion" class="paginacion" aria-label="Paginación del catálogo" hidden>
+      <button class="boton boton--fantasma boton--chico" type="button" id="pagina-anterior" aria-label="Página anterior">← Anterior</button>
+      <span class="paginacion__indicador" id="pagina-indicador">Página 1 de 1</span>
+      <button class="boton boton--fantasma boton--chico" type="button" id="pagina-siguiente" aria-label="Página siguiente">Siguiente →</button>
+    </nav>
+
+    <div id="catalogo-impresion" class="impresion-catalogo" aria-hidden="true" hidden></div>
+  </main>
+
+  <footer id="footer" class="pie"></footer>
+  <script src="/js/api.js" defer></script>
+  <script src="/js/ui.js" defer></script>
+  <script src="/js/main.js" defer></script>
+  <script src="/js/books.js" defer></script>
 </body>
 </html>
