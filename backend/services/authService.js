@@ -3,7 +3,7 @@
 // Lógica de negocio de usuarios: autenticación, listado paginado,
 // roles y perfil.
 // ============================================================
-const pool = require('../config/db');
+const { getPool } = require('../config/db');
 const bcrypt = require('bcrypt');
 const { patronContiene, normalizarPaginacion } = require('./sql');
 
@@ -11,12 +11,12 @@ const SALT_ROUNDS = 10;
 const ESCAPE_LIKE = "ESCAPE '\\'";
 
 async function findUserByEmail(email) {
-  const resultado = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
+  const resultado = await getPool().query('SELECT * FROM users WHERE email = $1', [email]);
   return resultado.rows[0] || null;
 }
 
 async function findUserById(id) {
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     'SELECT id, name, email, role, avatar_url, created_at FROM users WHERE id = $1',
     [id]
   );
@@ -25,7 +25,7 @@ async function findUserById(id) {
 
 async function createUser({ name, email, password, role = 'user' }) {
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     `INSERT INTO users (name, email, password, role)
      VALUES ($1, $2, $3, $4)
      RETURNING id, name, email, role, created_at`,
@@ -56,11 +56,11 @@ async function getUsers({ page = 1, limit = 20, q, role } = {}) {
   }
   const where = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
-  const totalResultado = await pool.query(
+  const totalResultado = await getPool().query(
     `SELECT COUNT(*)::int AS total FROM users u ${where}`,
     valores
   );
-  const filasResultado = await pool.query(
+  const filasResultado = await getPool().query(
     `SELECT u.id, u.name, u.email, u.role, u.avatar_url, u.created_at
        FROM users u
        ${where}
@@ -78,7 +78,7 @@ async function getUsers({ page = 1, limit = 20, q, role } = {}) {
 }
 
 async function updateUserRole(userId, newRole) {
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, name, email, role',
     [newRole, userId]
   );
@@ -86,7 +86,7 @@ async function updateUserRole(userId, newRole) {
 }
 
 async function deleteUser(userId) {
-  const resultado = await pool.query('DELETE FROM users WHERE id = $1 RETURNING id', [userId]);
+  const resultado = await getPool().query('DELETE FROM users WHERE id = $1 RETURNING id', [userId]);
   return resultado.rows[0] || null;
 }
 
@@ -106,7 +106,7 @@ async function updateProfile(userId, { name, avatar_url } = {}) {
   if (asignaciones.length === 0) return null;
 
   valores.push(userId);
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     `UPDATE users
         SET ${asignaciones.join(', ')}
       WHERE id = $${valores.length}

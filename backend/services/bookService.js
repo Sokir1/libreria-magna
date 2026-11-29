@@ -4,7 +4,7 @@
 // parámetros ($n); solo las columnas de orden salen de una lista
 // blanca, nunca de la entrada del cliente.
 // ============================================================
-const pool = require('../config/db');
+const { getPool } = require('../config/db');
 const { patronContiene, normalizarPaginacion } = require('./sql');
 
 const ESCAPE_LIKE = "ESCAPE '\\'";
@@ -67,7 +67,7 @@ async function getBooks({
       : COLUMNAS_ORDEN.updated_at;
   const direccion = order === 'asc' ? 'ASC' : 'DESC';
 
-  const totalResultado = await pool.query(
+  const totalResultado = await getPool().query(
     `SELECT COUNT(*)::int AS total FROM books b ${where}`,
     valores
   );
@@ -77,7 +77,7 @@ async function getBooks({
     : `LIMIT $${valores.length + 1} OFFSET $${valores.length + 2}`;
   const parametrosFilas = sinLimite ? valores : [...valores, tamano, offset];
 
-  const filasResultado = await pool.query(
+  const filasResultado = await getPool().query(
     `SELECT b.*, u.name AS owner_name
        FROM books b
        JOIN users u ON u.id = b.user_id
@@ -100,7 +100,7 @@ async function getBooks({
  * consulta es administrador. Un null se traduce a 404 en el controlador.
  */
 async function getBookById(id, { userId = null, isAdmin = false } = {}) {
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     `SELECT b.*, u.name AS owner_name
        FROM books b
        JOIN users u ON u.id = b.user_id
@@ -120,7 +120,7 @@ async function createBook({
   cover_url,
   userId,
 }) {
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
@@ -161,7 +161,7 @@ async function updateBook(id, { userId = null, isAdmin = false, datos = {} } = {
   valores.push(userId);
   const indiceUsuario = valores.length;
 
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     `UPDATE books
         SET ${asignaciones.join(', ')}, updated_at = CURRENT_TIMESTAMP
       WHERE id = $${indiceId}
@@ -174,7 +174,7 @@ async function updateBook(id, { userId = null, isAdmin = false, datos = {} } = {
 
 /** Elimina el libro solo si es del usuario (o si es admin). null → 404. */
 async function deleteBook(id, { userId = null, isAdmin = false } = {}) {
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     `DELETE FROM books
       WHERE id = $1 AND ($2::boolean OR user_id = $3::integer)
       RETURNING id`,
@@ -185,7 +185,7 @@ async function deleteBook(id, { userId = null, isAdmin = false } = {}) {
 
 /** Resumen del usuario en una sola consulta con agregados FILTER. */
 async function getStats(userId) {
-  const resultado = await pool.query(
+  const resultado = await getPool().query(
     `SELECT
         COUNT(*)::int AS total,
         (COUNT(*) FILTER (WHERE status = 'leido'))::int AS leidos,
