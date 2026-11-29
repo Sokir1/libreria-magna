@@ -6,7 +6,9 @@
 .github
 README.md
 CONTRIBUTING.md
-docs
+# La especificación OpenAPI se sirve en /api/docs desde la imagen.
+docs/*
+!docs/openapi.yaml
 scripts
 docker
 docker-compose.yml
