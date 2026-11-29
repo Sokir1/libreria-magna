@@ -1,0 +1,363 @@
+// ============================================================
+// test/unit/bookService.test.js
+// Pruebas del servicio de libros contra test/helpers/fakePool.js.
+// No se abre ninguna conexión real: cada consulta queda registrada.
+// ============================================================
+'use strict';
+
+// config/env.js exige SESSION_SECRET al importarse (vía config/db.js).
+process.env.SESSION_SECRET = 'secreto-de-pruebas-unitarias-con-mas-de-32-caracteres';
+
+const { test, beforeEach, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+
+const { crearFakePool } = require('../helpers/fakePool');
+const db = require('../../config/db');
+const bookService = require('../../services/bookService');
+
+let pool;
+
+beforeEach(() => {
+  pool = crearFakePool();
+  db.setPoolForTests(pool);
+});
+
+afterEach(() => {
+  db.resetPoolForTests();
+});
+
+// ------------------------------------------------------------
+// Listado paginado
+// ------------------------------------------------------------
+test('getBooks usa SQL parametrizado y respeta page, limit, sort y order', async () => {
+  pool.setNextResult([{ total: 12 }]);
+  pool.setNextResult([{ id: 1, title: 'Dune' }]);
+
+  const resultado = await bookService.getBooks({
+    userId: 7,
+    page: 2,
+    limit: 5,
+    sort: 'title',
+    order: 'asc',
+  });
+
+  assert.equal(pool.llamadas.length, 2);
+  const [consultaTotal, consultaFilas] = pool.llamadas;
+
+  assert.match(consultaTotal.sql, /SELECT COUNT\(\*\)::int AS total FROM books b/);
+  assert.match(consultaTotal.sql, /WHERE b\.user_id = \$1/);
+  assert.deepEqual(consultaTotal.params, [7]);
+
+  assert.match(consultaFilas.sql, /JOIN users u ON u\.id = b\.user_id/);
+  assert.match(consultaFilas.sql, /ORDER BY b\.title ASC, b\.id ASC/);
+  assert.match(consultaFilas.sql, /LIMIT \$2 OFFSET \$3/);
+  assert.deepEqual(consultaFilas.params, [7, 5, 5]);
+
+  assert.deepEqual(resultado, {
+    rows: [{ id: 1, title: 'Dune' }],
+    total: 12,
+    page: 2,
+    limit: 5,
+  });
+});
+
+test('getBooks aplica paginación y orden por defecto', async () => {
+  pool.setNextResult([{ total: 0 }]);
+  pool.setNextResult([]);
+
+  const resultado = await bookService.getBooks({ userId: 3 });
+  const consultaFilas = pool.llamadas[1];
+
+  assert.match(consultaFilas.sql, /ORDER BY b\.updated_at DESC, b\.id DESC/);
+  assert.match(consultaFilas.sql, /LIMIT \$2 OFFSET \$3/);
+  assert.deepEqual(consultaFilas.params, [3, 20, 0]);
+  assert.deepEqual(resultado, { rows: [], total: 0, page: 1, limit: 20 });
+});
+
+test('getBooks no interpola sort ni order: usa la lista blanca', async () => {
+  pool.setNextResult([{ total: 0 }]);
+  pool.setNextResult([]);
+
+  await bookService.getBooks({
+    userId: 1,
+    sort: 'title; DROP TABLE books; --',
+    order: 'asc; DROP TABLE users; --',
+  });
+
+  const consultaFilas = pool.llamadas[1];
+  assert.match(consultaFilas.sql, /ORDER BY b\.updated_at DESC, b\.id DESC/);
+  assert.ok(!consultaFilas.sql.includes('DROP TABLE'));
+  assert.ok(!consultaFilas.sql.includes('title;'));
+});
+
+test('getBooks ignora claves heredadas del prototipo al elegir la columna de orden', async () => {
+  for (const sort of ['__proto__', 'constructor', 'toString']) {
+    pool.reset();
+    pool.setNextResult([{ total: 0 }]);
+    pool.setNextResult([]);
+
+    await bookService.getBooks({ userId: 1, sort });
+
+    assert.match(
+      pool.llamadas[1].sql,
+      /ORDER BY b\.updated_at DESC, b\.id DESC/,
+      `sort=${sort} no debería llegar al SQL`
+    );
+  }
+});
+
+test('getBooks filtra por estado y escapa % y _ en la búsqueda', async () => {
+  pool.setNextResult([{ total: 1 }]);
+  pool.setNextResult([{ id: 4 }]);
+
+  await bookService.getBooks({ userId: 4, status: 'leido', q: '50%_off' });
+
+  const [consultaTotal, consultaFilas] = pool.llamadas;
+
+  assert.match(
+    consultaTotal.sql,
+    /b\.user_id = \$1 AND b\.status = \$2 AND \(b\.title ILIKE \$3 ESCAPE '\\' OR b\.author ILIKE \$3 ESCAPE '\\'\)/
+  );
+  assert.deepEqual(consultaTotal.params, [4, 'leido', '%50\\%\\_off%']);
+  assert.deepEqual(consultaFilas.params, [4, 'leido', '%50\\%\\_off%', 20, 0]);
+  assert.ok(!consultaFilas.sql.includes('50%_off'), 'el texto buscado no debe concatenarse');
+});
+
+test('getBooks con limit null (modo all) omite LIMIT y OFFSET', async () => {
+  pool.setNextResult([{ total: 2 }]);
+  pool.setNextResult([{ id: 1 }, { id: 2 }]);
+
+  const resultado = await bookService.getBooks({ userId: null, limit: null });
+
+  assert.equal(pool.llamadas.length, 2);
+  assert.deepEqual(pool.llamadas[0].params, []);
+  assert.deepEqual(pool.llamadas[1].params, []);
+  assert.doesNotMatch(pool.llamadas[1].sql, /LIMIT/);
+  assert.doesNotMatch(pool.llamadas[1].sql, /WHERE/);
+  assert.deepEqual(resultado, {
+    rows: [{ id: 1 }, { id: 2 }],
+    total: 2,
+    page: 1,
+    limit: null,
+  });
+});
+
+test('searchBooks reutiliza getBooks con el texto buscado', async () => {
+  pool.setNextResult([{ total: 2 }]);
+  pool.setNextResult([{ id: 1 }, { id: 2 }]);
+
+  const resultado = await bookService.searchBooks(9, 'magna');
+
+  assert.equal(pool.llamadas.length, 2);
+  assert.deepEqual(pool.llamadas[0].params, [9, '%magna%']);
+  assert.deepEqual(pool.llamadas[1].params, [9, '%magna%', 20, 0]);
+  assert.equal(resultado.total, 2);
+  assert.equal(resultado.page, 1);
+  assert.equal(resultado.limit, 20);
+});
+
+test('la búsqueda escapa la barra invertida para que ILIKE sea literal', async () => {
+  pool.setNextResult([{ total: 0 }]);
+  pool.setNextResult([]);
+
+  await bookService.searchBooks(9, 'ruta\\secreta');
+
+  assert.equal(pool.llamadas[0].params[1], '%ruta\\\\secreta%');
+});
+
+// ------------------------------------------------------------
+// Lectura individual
+// ------------------------------------------------------------
+test('getBookById incluye la comprobación de propiedad en el WHERE', async () => {
+  pool.setNextResult([{ id: 3, title: 'Dune' }]);
+
+  const libro = await bookService.getBookById(3, { userId: 8 });
+
+  assert.deepEqual(libro, { id: 3, title: 'Dune' });
+  assert.match(pool.llamadas[0].sql, /WHERE b\.id = \$1 AND \(\$2::boolean OR b\.user_id = \$3::integer\)/);
+  assert.deepEqual(pool.llamadas[0].params, [3, false, 8]);
+});
+
+test('getBookById permite administradores y devuelve null si no hay fila', async () => {
+  pool.setNextResult([]);
+
+  const libro = await bookService.getBookById(3, { userId: 8, isAdmin: true });
+
+  assert.equal(libro, null);
+  assert.deepEqual(pool.llamadas[0].params, [3, true, 8]);
+});
+
+// ------------------------------------------------------------
+// Altas y modificaciones
+// ------------------------------------------------------------
+test('createBook aplica los valores por defecto y parametriza todos los campos', async () => {
+  pool.setNextResult([{ id: 1, title: 'Dune' }]);
+
+  const libro = await bookService.createBook({
+    title: 'Dune',
+    author: 'Frank Herbert',
+    userId: 3,
+  });
+
+  assert.deepEqual(libro, { id: 1, title: 'Dune' });
+  assert.match(
+    pool.llamadas[0].sql,
+    /INSERT INTO books \(title, author, genre, status, rating, notes, cover_url, user_id\)/
+  );
+  assert.match(pool.llamadas[0].sql, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8\)/);
+  assert.deepEqual(pool.llamadas[0].params, ['Dune', 'Frank Herbert', 'General', 'por_leer', 0, '', '', 3]);
+});
+
+test('createBook respeta los valores enviados cuando están presentes', async () => {
+  pool.setNextResult([{ id: 2 }]);
+
+  await bookService.createBook({
+    title: 'Dune',
+    author: 'Frank Herbert',
+    genre: 'Ciencia ficción',
+    status: 'leido',
+    rating: 5,
+    notes: 'Excelente',
+    cover_url: 'https://example.com/dune.jpg',
+    userId: 3,
+  });
+
+  assert.deepEqual(pool.llamadas[0].params, [
+    'Dune',
+    'Frank Herbert',
+    'Ciencia ficción',
+    'leido',
+    5,
+    'Excelente',
+    'https://example.com/dune.jpg',
+    3,
+  ]);
+});
+
+test('updateBook incluye user_id en el WHERE y devuelve null cuando no hay filas', async () => {
+  pool.setNextResult([]);
+
+  const resultado = await bookService.updateBook(5, {
+    userId: 9,
+    datos: { title: 'Nuevo título', rating: 4 },
+  });
+
+  assert.equal(resultado, null);
+  assert.equal(pool.llamadas.length, 1);
+  assert.match(pool.llamadas[0].sql, /UPDATE books/);
+  assert.match(pool.llamadas[0].sql, /SET title = \$1, rating = \$2, updated_at = CURRENT_TIMESTAMP/);
+  assert.match(pool.llamadas[0].sql, /WHERE id = \$3/);
+  assert.match(pool.llamadas[0].sql, /AND \(\$4::boolean OR user_id = \$5::integer\)/);
+  assert.match(pool.llamadas[0].sql, /RETURNING \*/);
+  assert.deepEqual(pool.llamadas[0].params, ['Nuevo título', 4, 5, false, 9]);
+});
+
+test('updateBook devuelve la fila actualizada y marca isAdmin como booleano', async () => {
+  pool.setNextResult([{ id: 5, title: 'Nuevo título' }]);
+
+  const resultado = await bookService.updateBook(5, {
+    userId: 9,
+    isAdmin: true,
+    datos: { title: 'Nuevo título' },
+  });
+
+  assert.deepEqual(resultado, { id: 5, title: 'Nuevo título' });
+  assert.deepEqual(pool.llamadas[0].params, ['Nuevo título', 5, true, 9]);
+});
+
+test('updateBook no consulta si no hay datos y descarta campos ajenos', async () => {
+  const sinDatos = await bookService.updateBook(5, { userId: 9, datos: {} });
+  assert.equal(sinDatos, null);
+  assert.equal(pool.llamadas.length, 0);
+
+  pool.setNextResult([]);
+  await bookService.updateBook(5, {
+    userId: 9,
+    datos: { title: 'Solo el título', user_id: 999, isAdmin: true },
+  });
+
+  assert.match(pool.llamadas[0].sql, /SET title = \$1, updated_at = CURRENT_TIMESTAMP/);
+  assert.deepEqual(pool.llamadas[0].params, ['Solo el título', 5, false, 9]);
+});
+
+test('deleteBook comprueba la propiedad y devuelve null cuando no hay filas', async () => {
+  pool.setNextResult([]);
+
+  const resultado = await bookService.deleteBook(5, { userId: 9 });
+
+  assert.equal(resultado, null);
+  assert.match(
+    pool.llamadas[0].sql,
+    /DELETE FROM books\s+WHERE id = \$1 AND \(\$2::boolean OR user_id = \$3::integer\)\s+RETURNING id/
+  );
+  assert.deepEqual(pool.llamadas[0].params, [5, false, 9]);
+});
+
+test('deleteBook devuelve el id eliminado y permite administradores', async () => {
+  pool.setNextResult([{ id: 5 }]);
+
+  const resultado = await bookService.deleteBook(5, { userId: 9, isAdmin: true });
+
+  assert.deepEqual(resultado, { id: 5 });
+  assert.deepEqual(pool.llamadas[0].params, [5, true, 9]);
+});
+
+// ------------------------------------------------------------
+// Estadísticas y errores
+// ------------------------------------------------------------
+test('getStats usa una sola consulta', async () => {
+  pool.setNextResult([
+    {
+      total: 4,
+      leidos: 2,
+      leyendo: 1,
+      por_leer: 1,
+      abandonados: 0,
+      promedio_rating: 3.666,
+    },
+  ]);
+
+  const stats = await bookService.getStats(7);
+
+  assert.equal(pool.llamadas.length, 1);
+  assert.match(pool.llamadas[0].sql, /COUNT\(\*\) FILTER \(WHERE status = 'leido'\)/);
+  assert.match(pool.llamadas[0].sql, /WHERE user_id = \$1/);
+  assert.deepEqual(pool.llamadas[0].params, [7]);
+  assert.deepEqual(stats, {
+    total: 4,
+    leidos: 2,
+    leyendo: 1,
+    por_leer: 1,
+    abandonados: 0,
+    promedio_rating: '3.7',
+  });
+});
+
+test('getStats convierte el promedio ausente o nulo en 0.0', async () => {
+  for (const promedio of [null, 0]) {
+    pool.reset();
+    pool.setNextResult([
+      {
+        total: 0,
+        leidos: 0,
+        leyendo: 0,
+        por_leer: 0,
+        abandonados: 0,
+        promedio_rating: promedio,
+      },
+    ]);
+
+    const stats = await bookService.getStats(1);
+    assert.equal(stats.promedio_rating, '0.0');
+  }
+});
+
+test('los errores del pool se propagan sin silenciarse', async () => {
+  pool.setQueryHandler(async () => {
+    throw new Error('conexión perdida');
+  });
+
+  await assert.rejects(() => bookService.getBooks({ userId: 1 }), /conexión perdida/);
+  await assert.rejects(() => bookService.getStats(1), /conexión perdida/);
+  await assert.rejects(() => bookService.deleteBook(1, { userId: 1 }), /conexión perdida/);
+});

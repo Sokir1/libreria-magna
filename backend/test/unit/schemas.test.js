@@ -1,0 +1,601 @@
+// ============================================================
+// test/unit/schemas.test.js
+// Pruebas de los esquemas zod: casos válidos, casos inválidos y
+// mensajes en español que ve el cliente de la API.
+// ============================================================
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  GENEROS,
+  ESTADOS_LECTURA,
+  ROLES,
+  CAMPOS_ORDEN,
+  DIRECCIONES,
+  registro,
+  login,
+  perfilActualizar,
+  libroCrear,
+  libroActualizar,
+  consultaListado,
+  consultaBusqueda,
+  consultaUsuarios,
+  actualizarRol,
+  idParams,
+} = require('../../schemas');
+
+/** Parsea y exige que falle, devolviendo los issues de zod. */
+function exigirFallo(esquema, valor, contexto) {
+  const resultado = esquema.safeParse(valor);
+  assert.equal(resultado.success, false, `Se esperaba que fallara ${contexto || JSON.stringify(valor)}`);
+  return resultado.error.issues;
+}
+
+/** Parsea y exige que sea válido, devolviendo el dato transformado. */
+function exigirExito(esquema, valor, contexto) {
+  const resultado = esquema.safeParse(valor);
+  assert.equal(
+    resultado.success,
+    true,
+    `Se esperaba que fuera válido ${contexto || JSON.stringify(valor)}: ` +
+      (resultado.success ? '' : JSON.stringify(resultado.error.issues, null, 2))
+  );
+  return resultado.data;
+}
+
+/** Comprueba que algún issue tenga exactamente el mensaje en español. */
+function exigirMensaje(issues, mensaje) {
+  assert.ok(
+    issues.some((issue) => issue.message === mensaje),
+    `No apareció el mensaje «${mensaje}». Mensajes: ${JSON.stringify(issues.map((issue) => issue.message))}`
+  );
+}
+
+/** Comprueba que un campo concreto tenga el mensaje indicado. */
+function exigirMensajeEnCampo(issues, campo, mensaje) {
+  assert.ok(
+    issues.some((issue) => issue.path.join('.') === campo && issue.message === mensaje),
+    `No apareció «${mensaje}» en el campo ${campo}. Issues: ` +
+      JSON.stringify(issues.map((issue) => ({ campo: issue.path.join('.'), mensaje: issue.message })))
+  );
+}
+
+// ------------------------------------------------------------
+// Registro y login
+// ------------------------------------------------------------
+test('registro acepta datos válidos y normaliza nombre y correo', () => {
+  const datos = exigirExito(registro, {
+    name: '  Ana Pérez  ',
+    email: '  ANA.PEREZ@Example.COM ',
+    password: 'secreta1',
+    confirmPassword: 'secreta1',
+  });
+
+  assert.deepEqual(datos, {
+    name: 'Ana Pérez',
+    email: 'ana.perez@example.com',
+    password: 'secreta1',
+    confirmPassword: 'secreta1',
+  });
+});
+
+test('registro acepta datos sin confirmPassword porque es opcional', () => {
+  const datos = exigirExito(registro, {
+    name: 'Ana',
+    email: 'ana@example.com',
+    password: 'secreta1',
+  });
+
+  assert.equal(datos.confirmPassword, undefined);
+});
+
+test('registro rechaza un correo con formato inválido', () => {
+  const issues = exigirFallo(registro, {
+    name: 'Ana',
+    email: 'ana-example.com',
+    password: 'secreta1',
+  });
+
+  exigirMensajeEnCampo(issues, 'email', 'El correo no tiene un formato válido');
+});
+
+test('registro rechaza un correo ausente con un mensaje en español', () => {
+  const issues = exigirFallo(registro, {
+    name: 'Ana',
+    password: 'secreta1',
+  });
+
+  exigirMensajeEnCampo(issues, 'email', 'El correo es obligatorio');
+});
+
+test('registro rechaza una contraseña débil', () => {
+  const base = { name: 'Ana', email: 'ana@example.com' };
+
+  exigirMensaje(
+    exigirFallo(registro, { ...base, password: 'Ab1' }),
+    'La contraseña debe tener al menos 8 caracteres'
+  );
+  exigirMensaje(
+    exigirFallo(registro, { ...base, password: '12345678' }),
+    'La contraseña debe incluir al menos una letra'
+  );
+  exigirMensaje(
+    exigirFallo(registro, { ...base, password: 'abcdefgh' }),
+    'La contraseña debe incluir al menos un número'
+  );
+});
+
+test('registro rechaza una contraseña de más de 72 caracteres', () => {
+  const issues = exigirFallo(registro, {
+    name: 'Ana',
+    email: 'ana@example.com',
+    password: 'a1'.repeat(40),
+  });
+
+  exigirMensajeEnCampo(issues, 'password', 'La contraseña no puede superar los 72 caracteres');
+});
+
+test('registro aplica los límites de longitud del nombre', () => {
+  const base = { email: 'ana@example.com', password: 'secreta1' };
+
+  exigirMensajeEnCampo(
+    exigirFallo(registro, { ...base, name: 'A' }),
+    'name',
+    'El nombre debe tener al menos 2 caracteres'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(registro, { ...base, name: 'A'.repeat(121) }),
+    'name',
+    'El nombre no puede superar los 120 caracteres'
+  );
+});
+
+test('registro rechaza una confirmación de contraseña distinta', () => {
+  const issues = exigirFallo(registro, {
+    name: 'Ana',
+    email: 'ana@example.com',
+    password: 'secreta1',
+    confirmPassword: 'otraClave1',
+  });
+
+  exigirMensajeEnCampo(issues, 'confirmPassword', 'Las contraseñas no coinciden');
+});
+
+test('login acepta credenciales válidas y normaliza el correo', () => {
+  const datos = exigirExito(login, {
+    email: '  ANA@Example.COM ',
+    password: 'secreta1',
+  });
+
+  assert.deepEqual(datos, { email: 'ana@example.com', password: 'secreta1' });
+});
+
+test('login rechaza un correo inválido y una contraseña vacía', () => {
+  exigirMensajeEnCampo(
+    exigirFallo(login, { email: 'no-es-un-correo', password: 'secreta1' }),
+    'email',
+    'El correo no tiene un formato válido'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(login, { email: 'ana@example.com', password: '' }),
+    'password',
+    'La contraseña es obligatoria'
+  );
+});
+
+// ------------------------------------------------------------
+// Perfil
+// ------------------------------------------------------------
+test('perfilActualizar acepta solo los campos enviados', () => {
+  assert.deepEqual(exigirExito(perfilActualizar, { name: '  Ana  ' }), {
+    name: 'Ana',
+  });
+  assert.deepEqual(exigirExito(perfilActualizar, { avatar_url: 'https://example.com/a.png' }), {
+    avatar_url: 'https://example.com/a.png',
+  });
+  assert.deepEqual(exigirExito(perfilActualizar, { avatar_url: '' }), {
+    avatar_url: '',
+  });
+});
+
+test('perfilActualizar rechaza una URL de avatar que no es http(s)', () => {
+  const issues = exigirFallo(perfilActualizar, {
+    avatar_url: 'ftp://example.com/a.png',
+  });
+
+  exigirMensajeEnCampo(issues, 'avatar_url', 'La URL del avatar debe ser http(s) válida o quedar vacía');
+});
+
+test('perfilActualizar rechaza un objeto vacío', () => {
+  const issues = exigirFallo(perfilActualizar, {});
+
+  exigirMensaje(issues, 'Enviá al menos un campo para actualizar');
+});
+
+test('perfilActualizar descarta campos desconocidos como role', () => {
+  const datos = exigirExito(perfilActualizar, {
+    name: 'Ana',
+    role: 'admin',
+  });
+
+  assert.deepEqual(datos, { name: 'Ana' });
+});
+
+// ------------------------------------------------------------
+// Libros
+// ------------------------------------------------------------
+test('libroCrear acepta un libro mínimo y aplica los valores por defecto', () => {
+  const datos = exigirExito(libroCrear, {
+    title: '  Dune  ',
+    author: ' Frank Herbert ',
+  });
+
+  assert.deepEqual(datos, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    genre: 'General',
+    status: 'por_leer',
+    rating: 0,
+    notes: '',
+    cover_url: '',
+  });
+});
+
+test('libroCrear acepta un libro completo con tipos coercidos', () => {
+  const datos = exigirExito(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    genre: 'Ciencia ficción',
+    status: 'leido',
+    rating: '5',
+    notes: 'Una relectura pendiente',
+    cover_url: 'https://example.com/dune.jpg',
+  });
+
+  assert.equal(datos.genre, 'Ciencia ficción');
+  assert.equal(datos.status, 'leido');
+  assert.equal(datos.rating, 5);
+});
+
+test('libroCrear rechaza una calificación fuera de rango', () => {
+  const base = { title: 'Dune', author: 'Frank Herbert' };
+
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, rating: 6 }),
+    'rating',
+    'La calificación debe estar entre 0 y 5'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, rating: -1 }),
+    'rating',
+    'La calificación debe estar entre 0 y 5'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, rating: 2.5 }),
+    'rating',
+    'La calificación debe ser un número entero'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, rating: 'no-es-numero' }),
+    'rating',
+    'La calificación debe ser un número entero'
+  );
+});
+
+test('libroCrear rechaza un estado inválido', () => {
+  const issues = exigirFallo(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    status: 'terminado',
+  });
+
+  exigirMensajeEnCampo(issues, 'status', 'El estado debe ser uno de: por_leer, leyendo, leido, abandonado');
+});
+
+test('libroCrear rechaza un género fuera del catálogo', () => {
+  const issues = exigirFallo(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    genre: 'Fantasía épica',
+  });
+
+  exigirMensaje(issues, 'El género debe ser uno de: ' + GENEROS.join(', '));
+});
+
+test('libroCrear aplica los límites de longitud de sus campos', () => {
+  const base = { title: 'Dune', author: 'Frank Herbert' };
+
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, title: 'T'.repeat(301) }),
+    'title',
+    'El título no puede superar los 300 caracteres'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, author: 'A'.repeat(201) }),
+    'author',
+    'El autor no puede superar los 200 caracteres'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, notes: 'N'.repeat(2001) }),
+    'notes',
+    'Las notas no pueden superar los 2000 caracteres'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, cover_url: 'https://example.com/' + 'a'.repeat(500) }),
+    'cover_url',
+    'La portada no puede superar los 500 caracteres'
+  );
+});
+
+test('libroCrear rechaza un título vacío o solo con espacios', () => {
+  const issues = exigirFallo(libroCrear, {
+    title: '   ',
+    author: 'Frank Herbert',
+  });
+
+  exigirMensajeEnCampo(issues, 'title', 'El título es obligatorio');
+});
+
+test('libroCrear rechaza título y autor ausentes', () => {
+  const issues = exigirFallo(libroCrear, {});
+
+  exigirMensajeEnCampo(issues, 'title', 'El título es obligatorio');
+  exigirMensajeEnCampo(issues, 'author', 'El autor es obligatorio');
+});
+
+test('libroCrear rechaza una portada que no es URL http(s)', () => {
+  const issues = exigirFallo(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    cover_url: 'javascript:alert(1)',
+  });
+
+  exigirMensajeEnCampo(issues, 'cover_url', 'La portada debe ser una URL http(s) válida o quedar vacía');
+});
+
+test('libroCrear descarta campos desconocidos como id y user_id', () => {
+  const datos = exigirExito(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    id: 99,
+    user_id: 1234,
+  });
+
+  assert.equal('id' in datos, false);
+  assert.equal('user_id' in datos, false);
+});
+
+test('libroActualizar acepta cambios parciales y coerciona la calificación', () => {
+  const datos = exigirExito(libroActualizar, { rating: '4' });
+
+  assert.deepEqual(datos, { rating: 4 });
+});
+
+test('libroActualizar rechaza un objeto vacío', () => {
+  const issues = exigirFallo(libroActualizar, {});
+
+  exigirMensaje(issues, 'Enviá al menos un campo para actualizar');
+});
+
+test('libroActualizar rechaza campos con valores inválidos', () => {
+  const issues = exigirFallo(libroActualizar, { status: 'terminado' });
+
+  exigirMensajeEnCampo(issues, 'status', 'El estado debe ser uno de: por_leer, leyendo, leido, abandonado');
+});
+
+// ------------------------------------------------------------
+// Listado y búsqueda
+// ------------------------------------------------------------
+test('consultaListado aplica los valores por defecto', () => {
+  const datos = exigirExito(consultaListado, {});
+
+  assert.equal(datos.page, 1);
+  assert.equal(datos.limit, 20);
+  assert.equal(datos.q, undefined);
+  assert.equal(datos.status, undefined);
+  assert.equal(datos.sort, 'updated_at');
+  assert.equal(datos.order, 'desc');
+  assert.equal(datos.all, undefined);
+});
+
+test('consultaListado convierte page y limit a números', () => {
+  const datos = exigirExito(consultaListado, { page: '2', limit: '50' });
+
+  assert.equal(datos.page, 2);
+  assert.equal(datos.limit, 50);
+});
+
+test('consultaListado trata los parámetros vacíos como ausentes', () => {
+  const datos = exigirExito(consultaListado, {
+    page: '',
+    limit: '',
+    q: '',
+    status: '',
+    sort: '',
+    order: '',
+    all: '',
+  });
+
+  assert.equal(datos.page, 1);
+  assert.equal(datos.limit, 20);
+  assert.equal(datos.q, undefined);
+  assert.equal(datos.status, undefined);
+  assert.equal(datos.sort, 'updated_at');
+  assert.equal(datos.order, 'desc');
+  assert.equal(datos.all, undefined);
+});
+
+test('consultaListado rechaza page y limit fuera de rango', () => {
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { page: '0' }),
+    'page',
+    'page debe ser mayor o igual a 1'
+  );
+  exigirMensajeEnCampo(exigirFallo(consultaListado, { page: '1000001' }), 'page', 'page es demasiado grande');
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { page: 'abc' }),
+    'page',
+    'page debe ser un número entero'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { page: '1.5' }),
+    'page',
+    'page debe ser un número entero'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { limit: '0' }),
+    'limit',
+    'limit debe estar entre 1 y 100'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { limit: '101' }),
+    'limit',
+    'limit debe estar entre 1 y 100'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { limit: 'muchos' }),
+    'limit',
+    'limit debe ser un número entero'
+  );
+});
+
+test('consultaListado rechaza un orden no permitido', () => {
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { sort: 'title; DROP TABLE books' }),
+    'sort',
+    'sort debe ser uno de: ' + CAMPOS_ORDEN.join(', ')
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { sort: '__proto__' }),
+    'sort',
+    'sort debe ser uno de: ' + CAMPOS_ORDEN.join(', ')
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { order: 'sideways' }),
+    'order',
+    'order debe ser uno de: ' + DIRECCIONES.join(', ')
+  );
+});
+
+test('consultaListado acepta sort y order válidos', () => {
+  const datos = exigirExito(consultaListado, {
+    sort: 'title',
+    order: 'asc',
+  });
+
+  assert.equal(datos.sort, 'title');
+  assert.equal(datos.order, 'asc');
+});
+
+test('consultaListado rechaza un estado y una búsqueda inválidos', () => {
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { status: 'terminado' }),
+    'status',
+    'El estado debe ser uno de: por_leer, leyendo, leido, abandonado'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { q: 'q'.repeat(101) }),
+    'q',
+    'q no puede superar los 100 caracteres'
+  );
+});
+
+test('consultaListado convierte all a booleano y rechaza otros valores', () => {
+  assert.equal(exigirExito(consultaListado, { all: 'true' }).all, true);
+  assert.equal(exigirExito(consultaListado, { all: 'false' }).all, false);
+
+  exigirMensajeEnCampo(exigirFallo(consultaListado, { all: 'quizas' }), 'all', 'all debe ser true o false');
+});
+
+test('consultaBusqueda es el mismo esquema que consultaListado', () => {
+  assert.equal(consultaBusqueda, consultaListado);
+});
+
+// ------------------------------------------------------------
+// Usuarios (panel de administración)
+// ------------------------------------------------------------
+test('consultaUsuarios aplica valores por defecto y valida el rol', () => {
+  const porDefecto = exigirExito(consultaUsuarios, {});
+  assert.equal(porDefecto.page, 1);
+  assert.equal(porDefecto.limit, 20);
+  assert.equal(porDefecto.role, undefined);
+
+  assert.equal(exigirExito(consultaUsuarios, { role: 'admin' }).role, 'admin');
+
+  exigirMensajeEnCampo(
+    exigirFallo(consultaUsuarios, { role: 'superadmin' }),
+    'role',
+    'role debe ser uno de: ' + ROLES.join(', ')
+  );
+});
+
+test('consultaUsuarios valida página, límite y búsqueda', () => {
+  exigirMensajeEnCampo(
+    exigirFallo(consultaUsuarios, { page: '0' }),
+    'page',
+    'page debe ser mayor o igual a 1'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaUsuarios, { limit: '101' }),
+    'limit',
+    'limit debe estar entre 1 y 100'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(consultaUsuarios, { q: 'q'.repeat(101) }),
+    'q',
+    'q no puede superar los 100 caracteres'
+  );
+});
+
+test('actualizarRol solo acepta roles del catálogo', () => {
+  assert.deepEqual(exigirExito(actualizarRol, { role: 'visitante' }), {
+    role: 'visitante',
+  });
+
+  exigirMensajeEnCampo(
+    exigirFallo(actualizarRol, { role: 'root' }),
+    'role',
+    'El rol debe ser uno de: ' + ROLES.join(', ')
+  );
+});
+
+// ------------------------------------------------------------
+// Parámetros de ruta y catálogos
+// ------------------------------------------------------------
+test('idParams convierte el id y rechaza valores inválidos', () => {
+  assert.deepEqual(exigirExito(idParams, { id: '42' }), { id: 42 });
+
+  exigirMensajeEnCampo(exigirFallo(idParams, { id: 'abc' }), 'id', 'El id debe ser numérico');
+  exigirMensajeEnCampo(exigirFallo(idParams, { id: '0' }), 'id', 'El id debe ser mayor que cero');
+  exigirMensajeEnCampo(exigirFallo(idParams, { id: '1.5' }), 'id', 'El id debe ser un número entero');
+  // z.coerce.number() convierte `undefined` en NaN antes de aplicar
+  // required_error, así que el mensaje real para un id ausente es el de tipo.
+  exigirMensajeEnCampo(exigirFallo(idParams, {}), 'id', 'El id debe ser numérico');
+});
+
+test('los catálogos exportados conservan los valores de la base', () => {
+  assert.deepEqual(GENEROS, [
+    'General',
+    'Ficción',
+    'No ficción',
+    'Fantasía',
+    'Ciencia ficción',
+    'Romance',
+    'Terror',
+    'Misterio',
+    'Historia',
+    'Biografía',
+    'Ciencia',
+    'Tecnología',
+    'Autoayuda',
+    'Poesía',
+    'Cómic',
+    'Otro',
+  ]);
+  assert.deepEqual(ESTADOS_LECTURA, ['por_leer', 'leyendo', 'leido', 'abandonado']);
+  assert.deepEqual(ROLES, ['user', 'admin', 'visitante']);
+  assert.deepEqual(CAMPOS_ORDEN, ['updated_at', 'title', 'author', 'rating']);
+  assert.deepEqual(DIRECCIONES, ['asc', 'desc']);
+});
