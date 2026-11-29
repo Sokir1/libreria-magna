@@ -323,8 +323,9 @@ devuelve siempre el pool real.
 La autorización tiene dos niveles: el router decide si hay sesión o rol suficiente
 (`requireAuth`, `requireAdmin`) y el servicio/controlador decide si el recurso
 pertenece al usuario. La creación de libros no acepta `user_id` del cuerpo: lo toma
-de `req.session.user.id`. Un administrador puede usar `GET /api/books?all=true`
-para listar todos los libros sin paginar, una excepción legada del panel.
+de `req.session.user.id`. Un administrador puede usar
+`GET /api/books?scope=all&page=…&limit=…` para paginar el catálogo de todos los
+usuarios; `?all=true` queda como alias en desuso y ya no desactiva la paginación.
 
 ## 6. Autenticación, sesión y CSRF
 
@@ -419,7 +420,6 @@ problema.
 | Deuda | Dónde | Impacto |
 | --- | --- | --- |
 | Enlace de cuentas Google por email | `backend/config/passport.js` | Si ya existe una cuenta local con el mismo email, el primer inicio con Google se vincula sin verificación adicional; además se guarda una contraseña centinela no utilizable. |
-| `?all=true` sin paginar | `backend/controllers/bookController.js` | Excepción legada para el panel de administración; con catálogos grandes conviene migrar a `meta.total` y paginar. |
 | Sin recuperación de contraseña ni envío de correos | `backend/` | No hay flujo de «olvidé mi contraseña»; una cuenta solo se recupera con acceso al correo o intervención manual en la base. |
 | Sin subida de archivos | `backend/`, `frontend/` | Las portadas aceptan URL externa; no hay almacenamiento propio de imágenes. La CSP estricta solo permite imágenes del mismo origen o `data:`, así que una portada externa muestra el marcador local. |
 | Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |

@@ -21,11 +21,15 @@
 function crearFakePool() {
   const llamadas = [];
   const cola = [];
+  const clientes = [];
   let manejador = null;
 
   const pool = {
     /** Historial de consultas: [{ sql, params }] en orden de ejecución. */
     llamadas,
+
+    /** Clientes entregados por connect(), para comprobar BEGIN/COMMIT. */
+    clientes,
 
     /**
      * Reemplaza la respuesta por una función `(sql, params) => { rows, rowCount }`
@@ -56,6 +60,7 @@ function crearFakePool() {
     reset() {
       llamadas.length = 0;
       cola.length = 0;
+      clientes.length = 0;
       manejador = null;
       return pool;
     },
@@ -67,6 +72,22 @@ function crearFakePool() {
       if (manejador) return manejador(sql, params);
       if (cola.length > 0) return cola.shift();
       return { rows: [], rowCount: 0 };
+    },
+
+    /**
+     * Emula Pool#connect() para probar transacciones. El cliente comparte
+     * el historial y los resultados encolados con el pool.
+     */
+    async connect() {
+      const cliente = {
+        liberado: false,
+        query: (sql, params = []) => pool.query(sql, params),
+        release() {
+          cliente.liberado = true;
+        },
+      };
+      clientes.push(cliente);
+      return cliente;
     },
   };
 

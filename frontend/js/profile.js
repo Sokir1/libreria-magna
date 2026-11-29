@@ -198,10 +198,15 @@
       try {
         const respuesta = await api.get('/books/stats');
         const stats = respuesta?.stats || {};
-        leidosActuales = Number(stats.leidos) || 0;
-        document.getElementById('profile-total').textContent = String(Number(stats.total) || 0);
+        const byStatus = stats.byStatus || {};
+        leidosActuales = Number(byStatus.leido ?? stats.leidos) || 0;
+        document.getElementById('profile-total').textContent = String(
+          Number(stats.totalBooks ?? stats.total) || 0
+        );
         document.getElementById('profile-leidos').textContent = String(leidosActuales);
-        document.getElementById('profile-leyendo').textContent = String(Number(stats.leyendo) || 0);
+        document.getElementById('profile-leyendo').textContent = String(
+          Number(byStatus.leyendo ?? stats.leyendo) || 0
+        );
         actualizarProgreso();
       } catch (error) {
         ui.mostrarAlerta(errorEl, error?.message || 'No se pudieron cargar tus estadísticas.');

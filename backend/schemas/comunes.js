@@ -74,14 +74,21 @@ const limite = z.preprocess(
     .default(20)
 );
 
-const busqueda = z.preprocess(
-  ausenteSiVacio,
-  z
-    .string({ invalid_type_error: 'q debe ser texto' })
-    .trim()
-    .max(100, 'q no puede superar los 100 caracteres')
-    .optional()
-);
+// `q` es el nombre histórico; `search` es el alias que usa el panel de
+// administración. Ambos comparten las mismas reglas para no divergir.
+function crearBusqueda(nombre = 'q') {
+  return z.preprocess(
+    ausenteSiVacio,
+    z
+      .string({ invalid_type_error: `${nombre} debe ser texto` })
+      .trim()
+      .max(100, `${nombre} no puede superar los 100 caracteres`)
+      .optional()
+  );
+}
+
+const busqueda = crearBusqueda('q');
+const busquedaSearch = crearBusqueda('search');
 
 const idParams = z.object({
   id: z.coerce
@@ -105,5 +112,6 @@ module.exports = {
   pagina,
   limite,
   busqueda,
+  busquedaSearch,
   idParams,
 };

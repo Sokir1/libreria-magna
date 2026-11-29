@@ -21,6 +21,9 @@ info:
     con `page`, `limit`, `total` y `totalPages`. `page` empieza en 1 y `limit`
     admite de 1 a 100. Los alias `books` y `users` repiten la página actual por
     compatibilidad con el frontend anterior y no deben usarse para totales.
+    En libros, `q` y `search` son equivalentes, y `scope=all` (solo admin)
+    pagina el catálogo de todos los usuarios. `all=true` quedó en desuso:
+    funciona como alias de `scope=all` y ya no devuelve la lista sin paginar.
 
     **Validación.** Los cuerpos, parámetros de ruta y query se validan con zod.
     Un error de validación responde `400` con `error` y `detalles` por campo.
@@ -50,7 +53,7 @@ tags:
   - name: Autenticación
     description: Registro, login, sesión, perfil y flujo de Google OAuth 2.0.
   - name: Libros
-    description: CRUD del catálogo personal, búsqueda, estadísticas y paginación.
+    description: CRUD del catálogo personal, búsqueda, estadísticas, paginación, exportación e importación masiva.
   - name: Usuarios
     description: Administración de cuentas y roles; requiere rol `admin`.
   - name: Documentación
@@ -433,26 +436,33 @@ paths:
       operationId: listBooks
       summary: Listar libros con paginación
       description: |
-        Devuelve la página actual del catálogo del usuario autenticado. Los
-        administradores pueden pedir todos los libros con `all=true`, caso en
-        el que `meta.page` vale 1 y `meta.limit` es el total de filas.
+        Devuelve la página actual del catálogo del usuario autenticado. Un
+        administrador puede usar `scope=all` para paginar el catálogo de todos
+        los usuarios; `page` y `limit` se aplican igual.
 
-        La búsqueda (`q`) no distingue mayúsculas y busca en título y autor;
-        los caracteres `%`, `_` y `\` se interpretan literalmente. El orden se
-        resuelve contra una lista blanca de columnas.
+        La búsqueda (`q` o su alias `search`) no distingue mayúsculas y busca
+        en título y autor; los caracteres `%`, `_` y `\` se interpretan
+        literalmente. El orden se resuelve contra una lista blanca de columnas.
+
+        `all=true` está en desuso: se mantiene como alias de `scope=all`, ya no
+        desactiva la paginación y responde con las cabeceras `Deprecation` y
+        `Warning`.
       parameters:
         - $ref: "#/components/parameters/Pagina"
         - $ref: "#/components/parameters/Limite"
         - $ref: "#/components/parameters/Busqueda"
+        - $ref: "#/components/parameters/BusquedaSearch"
         - $ref: "#/components/parameters/Estado"
         - $ref: "#/components/parameters/Orden"
         - $ref: "#/components/parameters/Direccion"
+        - $ref: "#/components/parameters/Alcance"
         - name: all
           in: query
           required: false
+          deprecated: true
           description: |
-            Solo para administradores. `true` devuelve todos los libros sin
-            paginar; para un usuario común se ignora.
+            Alias heredado de `scope=all`. Ya no quita la paginación y solo se
+            honra para administradores; para un usuario común se ignora.
           schema:
             type: string
             enum:
@@ -605,16 +615,19 @@ paths:
       operationId: searchBooks
       summary: Buscar libros por título o autor
       description: |
-        Es el mismo listado de `GET /api/books` restringido con `q`. Si `q`
-        falta o queda vacío, responde `data: []` y `meta.total: 0`. Acepta la
-        misma paginación, filtro por estado y orden.
+        Es el mismo listado de `GET /api/books` restringido con `q` (o
+        `search`). Si ambos faltan o quedan vacíos, responde `data: []` y
+        `meta.total: 0`. Acepta la misma paginación, alcance, filtro por estado
+        y orden.
       parameters:
         - $ref: "#/components/parameters/Pagina"
         - $ref: "#/components/parameters/Limite"
         - $ref: "#/components/parameters/Busqueda"
+        - $ref: "#/components/parameters/BusquedaSearch"
         - $ref: "#/components/parameters/Estado"
         - $ref: "#/components/parameters/Orden"
         - $ref: "#/components/parameters/Direccion"
+        - $ref: "#/components/parameters/Alcance"
       responses:
         "200":
           description: Página de resultados de la búsqueda.
@@ -670,9 +683,10 @@ paths:
       operationId: getBookStats
       summary: Resumen de lectura del usuario
       description: |
-        Devuelve los totales por estado y el promedio de calificaciones del
-        usuario autenticado, calculados en una sola consulta. `promedio_rating`
-        es una cadena con un decimal y vale `"0.0"` si no hay libros
+        Devuelve el total de libros, la distribución por estado, el promedio de
+        calificaciones, los géneros más frecuentes y los últimos libros
+        terminados del usuario autenticado, calculados en una sola consulta.
+        `averageRating` es un número con un decimal y vale `0` si no hay libros
         calificados.
       responses:
         "200":
@@ -688,14 +702,188 @@ paths:
                     $ref: "#/components/schemas/EstadisticasLibros"
               example:
                 stats:
-                  total: 30
-                  leidos: 10
-                  leyendo: 5
-                  por_leer: 12
-                  abandonados: 3
-                  promedio_rating: "4.2"
+                  totalBooks: 30
+                  byStatus:
+                    por_leer: 12
+                    leyendo: 5
+                    leido: 10
+                    abandonado: 3
+                  averageRating: 4.2
+                  topGenres:
+                    - genre: Ficción
+                      count: 8
+                    - genre: Historia
+                      count: 5
+                  recentCompleted:
+                    - id: 7
+                      title: Cien años de soledad
+                      author: Gabriel García Márquez
+                      genre: Ficción
+                      rating: 5
+                      status: leido
+                      cover_url: ""
+                      updated_at: "2026-01-20T18:30:00.000Z"
         "401":
           $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/books/export:
+    get:
+      tags:
+        - Libros
+      operationId: exportBooks
+      summary: Exportar todos los libros propios
+      description: |
+        Descarga en JSON o CSV todos los libros del usuario autenticado, sin
+        paginar. El CSV escapa comas, comillas y saltos de línea, y neutraliza
+        los prefijos de inyección de fórmulas (`=`, `+`, `-`, `@`, tabulador y
+        retorno de carro) anteponiendo un apóstrofo.
+      parameters:
+        - name: format
+          in: query
+          required: false
+          description: Formato de la descarga.
+          schema:
+            type: string
+            enum:
+              - json
+              - csv
+            default: json
+          example: csv
+      responses:
+        "200":
+          description: Archivo con todos los libros del usuario.
+          headers:
+            Content-Disposition:
+              description: Nombre del archivo adjunto.
+              schema:
+                type: string
+              example: attachment; filename="libros-magna.csv"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - books
+                properties:
+                  books:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Libro"
+              example:
+                books:
+                  - id: 7
+                    user_id: 2
+                    title: Cien años de soledad
+                    author: Gabriel García Márquez
+                    genre: Ficción
+                    status: leyendo
+                    rating: 4
+                    notes: ""
+                    cover_url: ""
+                    created_at: "2026-01-15T12:00:00.000Z"
+                    updated_at: "2026-01-15T12:00:00.000Z"
+            text/csv:
+              schema:
+                type: string
+              example: |
+                id,title,author,genre,status,rating,notes,cover_url,created_at,updated_at
+                7,Cien años de soledad,Gabriel García Márquez,Ficción,leyendo,4,,,2026-01-15T12:00:00.000Z,2026-01-15T12:00:00.000Z
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/books/import:
+    post:
+      tags:
+        - Libros
+      operationId: importBooks
+      summary: Importar libros en lote
+      description: |
+        Importa un arreglo JSON de hasta 100 libros para el usuario de la
+        sesión. Cada elemento acepta los mismos campos y reglas que el alta
+        individual; los campos desconocidos, incluido `user_id`, se descartan.
+        Todo el lote se inserta en una única transacción: si una fila falla, se
+        ejecuta `ROLLBACK` y no queda ninguna parcialidad.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              maxItems: 100
+              items:
+                $ref: "#/components/schemas/LibroCrear"
+            example:
+              - title: Dune
+                author: Frank Herbert
+                genre: Ciencia ficción
+                status: leido
+                rating: 5
+              - title: Rayuela
+                author: Julio Cortázar
+      responses:
+        "201":
+          description: Lote importado en su totalidad.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - importedCount
+                  - books
+                properties:
+                  importedCount:
+                    type: integer
+                    minimum: 0
+                    maximum: 100
+                    example: 2
+                  books:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Libro"
+              example:
+                importedCount: 2
+                books:
+                  - id: 8
+                    user_id: 2
+                    title: Dune
+                    author: Frank Herbert
+                    genre: Ciencia ficción
+                    status: leido
+                    rating: 5
+                    notes: ""
+                    cover_url: ""
+                    created_at: "2026-01-22T14:10:00.000Z"
+                    updated_at: "2026-01-22T14:10:00.000Z"
+                  - id: 9
+                    user_id: 2
+                    title: Rayuela
+                    author: Julio Cortázar
+                    genre: General
+                    status: por_leer
+                    rating: 0
+                    notes: ""
+                    cover_url: ""
+                    created_at: "2026-01-22T14:10:00.000Z"
+                    updated_at: "2026-01-22T14:10:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
         "429":
           $ref: "#/components/responses/DemasiadasPeticiones"
         "500":
@@ -1172,6 +1360,17 @@ components:
         type: string
         maxLength: 100
       example: garcía
+    BusquedaSearch:
+      name: search
+      in: query
+      required: false
+      description: |
+        Alias de `q`, usado por el panel de administración. Comparte longitud y
+        comportamiento; si llegan ambos, el servidor prioriza `q`.
+      schema:
+        type: string
+        maxLength: 100
+      example: rayuela
     Estado:
       name: status
       in: query
@@ -1180,6 +1379,20 @@ components:
       schema:
         $ref: "#/components/schemas/EstadoLectura"
       example: leyendo
+    Alcance:
+      name: scope
+      in: query
+      required: false
+      description: |
+        Alcance del listado de libros. `all` solo se honra si la sesión es de
+        administrador; para un lector común se ignora y ve sus propios libros.
+      schema:
+        type: string
+        enum:
+          - mine
+          - all
+        default: mine
+      example: all
     Orden:
       name: sort
       in: query
@@ -1351,33 +1564,115 @@ components:
               example: Ana Lectora
     EstadisticasLibros:
       type: object
+      description: Resumen de lectura calculado en una sola consulta.
       required:
-        - total
-        - leidos
-        - leyendo
-        - por_leer
-        - abandonados
-        - promedio_rating
+        - totalBooks
+        - byStatus
+        - averageRating
+        - topGenres
+        - recentCompleted
       properties:
-        total:
+        totalBooks:
           type: integer
+          minimum: 0
+          description: Cantidad total de libros del usuario.
           example: 30
-        leidos:
-          type: integer
-          example: 10
-        leyendo:
-          type: integer
-          example: 5
-        por_leer:
-          type: integer
-          example: 12
-        abandonados:
-          type: integer
-          example: 3
-        promedio_rating:
+        byStatus:
+          type: object
+          description: Cantidad de libros por cada estado de lectura.
+          required:
+            - por_leer
+            - leyendo
+            - leido
+            - abandonado
+          properties:
+            por_leer:
+              type: integer
+              minimum: 0
+              example: 12
+            leyendo:
+              type: integer
+              minimum: 0
+              example: 5
+            leido:
+              type: integer
+              minimum: 0
+              example: 10
+            abandonado:
+              type: integer
+              minimum: 0
+              example: 3
+        averageRating:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 5
+          description: Promedio con un decimal; 0 si no hay calificaciones.
+          example: 4.2
+        topGenres:
+          type: array
+          maxItems: 5
+          description: Géneros más frecuentes, de mayor a menor cantidad.
+          items:
+            $ref: "#/components/schemas/TopGenero"
+        recentCompleted:
+          type: array
+          maxItems: 5
+          description: Últimos libros con estado `leido`.
+          items:
+            $ref: "#/components/schemas/LibroTerminado"
+    TopGenero:
+      type: object
+      required:
+        - genre
+        - count
+      properties:
+        genre:
           type: string
-          description: Promedio con un decimal; "0.0" si no hay calificaciones.
-          example: "4.2"
+          example: Ficción
+        count:
+          type: integer
+          minimum: 1
+          example: 8
+    LibroTerminado:
+      type: object
+      description: Proyección de un libro terminado para el resumen del dashboard.
+      required:
+        - id
+        - title
+        - author
+        - genre
+        - rating
+        - status
+        - cover_url
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 7
+        title:
+          type: string
+          example: Cien años de soledad
+        author:
+          type: string
+          example: Gabriel García Márquez
+        genre:
+          $ref: "#/components/schemas/Genero"
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+          example: 5
+        status:
+          $ref: "#/components/schemas/EstadoLectura"
+        cover_url:
+          type: string
+          example: ""
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-20T18:30:00.000Z"
     UsuarioSesion:
       type: object
       description: Usuario tal como se guarda en la sesión y se devuelve al autenticarse.
@@ -1449,7 +1744,7 @@ components:
       properties:
         page:
           type: integer
-          description: Página devuelta; siempre 1 cuando `all=true`.
+          description: Página devuelta, empezando en 1.
           example: 1
         limit:
           type: integer
@@ -1462,8 +1757,8 @@ components:
         totalPages:
           type: integer
           description: |
-            `ceil(total / limit)`; vale 0 si no hay filas. Con `all=true` vale 1
-            si hay al menos un libro.
+            `ceil(total / limit)`; vale 0 si no hay filas. Los alias heredados
+            como `all=true` ya no alteran este cálculo.
           example: 1
     PaginaLibros:
       type: object

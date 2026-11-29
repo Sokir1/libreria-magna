@@ -21,6 +21,9 @@ const {
   libroActualizar,
   consultaListado,
   consultaBusqueda,
+  consultaExportacion,
+  importacionLibros,
+  MAX_LIBROS_IMPORTACION,
   consultaUsuarios,
   actualizarRol,
   idParams,
@@ -394,9 +397,11 @@ test('consultaListado aplica los valores por defecto', () => {
   assert.equal(datos.page, 1);
   assert.equal(datos.limit, 20);
   assert.equal(datos.q, undefined);
+  assert.equal(datos.search, undefined);
   assert.equal(datos.status, undefined);
   assert.equal(datos.sort, 'updated_at');
   assert.equal(datos.order, 'desc');
+  assert.equal(datos.scope, 'mine');
   assert.equal(datos.all, undefined);
 });
 
@@ -412,18 +417,22 @@ test('consultaListado trata los parámetros vacíos como ausentes', () => {
     page: '',
     limit: '',
     q: '',
+    search: '',
     status: '',
     sort: '',
     order: '',
+    scope: '',
     all: '',
   });
 
   assert.equal(datos.page, 1);
   assert.equal(datos.limit, 20);
   assert.equal(datos.q, undefined);
+  assert.equal(datos.search, undefined);
   assert.equal(datos.status, undefined);
   assert.equal(datos.sort, 'updated_at');
   assert.equal(datos.order, 'desc');
+  assert.equal(datos.scope, 'mine');
   assert.equal(datos.all, undefined);
 });
 
@@ -507,6 +516,87 @@ test('consultaListado convierte all a booleano y rechaza otros valores', () => {
   assert.equal(exigirExito(consultaListado, { all: 'false' }).all, false);
 
   exigirMensajeEnCampo(exigirFallo(consultaListado, { all: 'quizas' }), 'all', 'all debe ser true o false');
+});
+
+test('consultaListado acepta search como alias de q y valida su longitud', () => {
+  const datos = exigirExito(consultaListado, { search: '  García Márquez  ' });
+  assert.equal(datos.search, 'García Márquez');
+  assert.equal(datos.q, undefined);
+
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { search: 's'.repeat(101) }),
+    'search',
+    'search no puede superar los 100 caracteres'
+  );
+});
+
+test('consultaListado valida el alcance del listado', () => {
+  assert.equal(exigirExito(consultaListado, { scope: 'all' }).scope, 'all');
+  assert.equal(exigirExito(consultaListado, { scope: 'mine' }).scope, 'mine');
+
+  exigirMensajeEnCampo(
+    exigirFallo(consultaListado, { scope: 'todo' }),
+    'scope',
+    'scope debe ser uno de: mine, all'
+  );
+});
+
+test('consultaExportacion acepta json y csv y rechaza otros formatos', () => {
+  assert.equal(exigirExito(consultaExportacion, {}).format, 'json');
+  assert.equal(exigirExito(consultaExportacion, { format: 'json' }).format, 'json');
+  assert.equal(exigirExito(consultaExportacion, { format: 'csv' }).format, 'csv');
+
+  exigirMensajeEnCampo(
+    exigirFallo(consultaExportacion, { format: 'xml' }),
+    'format',
+    'format debe ser uno de: json, csv'
+  );
+});
+
+test('importacionLibros acepta hasta 100 libros y aplica valores por defecto', () => {
+  assert.equal(MAX_LIBROS_IMPORTACION, 100);
+
+  const datos = exigirExito(importacionLibros, [
+    { title: '  Dune  ', author: ' Frank Herbert ' },
+    { title: 'Rayuela', author: 'Julio Cortázar', status: 'leido', rating: '5' },
+  ]);
+
+  assert.equal(datos.length, 2);
+  assert.deepEqual(datos[0], {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    genre: 'General',
+    status: 'por_leer',
+    rating: 0,
+    notes: '',
+    cover_url: '',
+  });
+  assert.equal(datos[1].rating, 5);
+});
+
+test('importacionLibros rechaza más de 100 libros y elementos inválidos', () => {
+  const cien = Array.from({ length: 100 }, (_, indice) => ({
+    title: `Libro ${indice}`,
+    author: 'Auto',
+  }));
+  assert.equal(exigirExito(importacionLibros, cien).length, 100);
+
+  exigirMensaje(
+    exigirFallo(importacionLibros, [...cien, { title: 'Uno más', author: 'Auto' }]),
+    'No se pueden importar más de 100 libros por solicitud'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(importacionLibros, [{ title: 'Sin autor' }]),
+    '0.author',
+    'El autor es obligatorio'
+  );
+});
+
+test('importacionLibros exige un arreglo como cuerpo', () => {
+  exigirMensaje(
+    exigirFallo(importacionLibros, { title: 'Dune', author: 'Frank Herbert' }),
+    'El cuerpo debe ser un arreglo de libros'
+  );
 });
 
 test('consultaBusqueda es el mismo esquema que consultaListado', () => {

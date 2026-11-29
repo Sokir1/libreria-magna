@@ -123,7 +123,7 @@ test('getBooks filtra por estado y escapa % y _ en la búsqueda', async () => {
   assert.ok(!consultaFilas.sql.includes('50%_off'), 'el texto buscado no debe concatenarse');
 });
 
-test('getBooks con limit null (modo all) omite LIMIT y OFFSET', async () => {
+test('getBooks sigue paginando aunque limit llegue como null (modo all heredado)', async () => {
   pool.setNextResult([{ total: 2 }]);
   pool.setNextResult([{ id: 1 }, { id: 2 }]);
 
@@ -131,14 +131,13 @@ test('getBooks con limit null (modo all) omite LIMIT y OFFSET', async () => {
 
   assert.equal(pool.llamadas.length, 2);
   assert.deepEqual(pool.llamadas[0].params, []);
-  assert.deepEqual(pool.llamadas[1].params, []);
-  assert.doesNotMatch(pool.llamadas[1].sql, /LIMIT/);
-  assert.doesNotMatch(pool.llamadas[1].sql, /WHERE/);
+  assert.match(pool.llamadas[1].sql, /LIMIT \$1 OFFSET \$2/);
+  assert.deepEqual(pool.llamadas[1].params, [20, 0]);
   assert.deepEqual(resultado, {
     rows: [{ id: 1 }, { id: 2 }],
     total: 2,
     page: 1,
-    limit: null,
+    limit: 20,
   });
 });
 
@@ -305,7 +304,7 @@ test('deleteBook devuelve el id eliminado y permite administradores', async () =
 // ------------------------------------------------------------
 // Estadísticas y errores
 // ------------------------------------------------------------
-test('getStats usa una sola consulta', async () => {
+test('getStats usa una sola consulta y devuelve el resumen canónico', async () => {
   pool.setNextResult([
     {
       total: 4,
@@ -313,7 +312,15 @@ test('getStats usa una sola consulta', async () => {
       leyendo: 1,
       por_leer: 1,
       abandonados: 0,
-      promedio_rating: 3.666,
+      average_rating: 3.666,
+      top_genres: [
+        { genre: 'Ficción', count: 2 },
+        { genre: 'Historia', count: 1 },
+      ],
+      recent_completed: [
+        { id: 3, title: 'Rayuela', rating: 5 },
+        { id: 1, title: 'Dune', rating: 4 },
+      ],
     },
   ]);
 
@@ -321,20 +328,27 @@ test('getStats usa una sola consulta', async () => {
 
   assert.equal(pool.llamadas.length, 1);
   assert.match(pool.llamadas[0].sql, /COUNT\(\*\) FILTER \(WHERE status = 'leido'\)/);
+  assert.match(pool.llamadas[0].sql, /AS top_genres/);
+  assert.match(pool.llamadas[0].sql, /AS recent_completed/);
   assert.match(pool.llamadas[0].sql, /WHERE user_id = \$1/);
   assert.deepEqual(pool.llamadas[0].params, [7]);
   assert.deepEqual(stats, {
-    total: 4,
-    leidos: 2,
-    leyendo: 1,
-    por_leer: 1,
-    abandonados: 0,
-    promedio_rating: '3.7',
+    totalBooks: 4,
+    byStatus: { por_leer: 1, leyendo: 1, leido: 2, abandonado: 0 },
+    averageRating: 3.7,
+    topGenres: [
+      { genre: 'Ficción', count: 2 },
+      { genre: 'Historia', count: 1 },
+    ],
+    recentCompleted: [
+      { id: 3, title: 'Rayuela', rating: 5 },
+      { id: 1, title: 'Dune', rating: 4 },
+    ],
   });
 });
 
-test('getStats convierte el promedio ausente o nulo en 0.0', async () => {
-  for (const promedio of [null, 0]) {
+test('getStats convierte el promedio ausente o nulo en 0', async () => {
+  for (const promedio of [null, 0, 'sin datos']) {
     pool.reset();
     pool.setNextResult([
       {
@@ -343,13 +357,161 @@ test('getStats convierte el promedio ausente o nulo en 0.0', async () => {
         leyendo: 0,
         por_leer: 0,
         abandonados: 0,
-        promedio_rating: promedio,
+        average_rating: promedio,
       },
     ]);
 
     const stats = await bookService.getStats(1);
-    assert.equal(stats.promedio_rating, '0.0');
+    assert.equal(stats.averageRating, 0);
+    assert.deepEqual(stats.topGenres, []);
+    assert.deepEqual(stats.recentCompleted, []);
   }
+});
+
+test('getStats acepta json agregado como texto (drivers que no lo parsean)', async () => {
+  pool.setNextResult([
+    {
+      total: 1,
+      leidos: 1,
+      leyendo: 0,
+      por_leer: 0,
+      abandonados: 0,
+      average_rating: 5,
+      top_genres: '[{"genre":"Poesía","count":1}]',
+      recent_completed: '[{"id":9,"title":"Poema"}]',
+    },
+  ]);
+
+  const stats = await bookService.getStats(1);
+
+  assert.deepEqual(stats.topGenres, [{ genre: 'Poesía', count: 1 }]);
+  assert.deepEqual(stats.recentCompleted, [{ id: 9, title: 'Poema' }]);
+});
+
+// ------------------------------------------------------------
+// Exportación CSV
+// ------------------------------------------------------------
+test('getBooksForExport filtra por dueño, ordena y no pagina', async () => {
+  pool.setNextResult([{ id: 2 }, { id: 1 }]);
+
+  const filas = await bookService.getBooksForExport(5);
+
+  assert.deepEqual(filas, [{ id: 2 }, { id: 1 }]);
+  assert.equal(pool.llamadas.length, 1);
+  assert.match(pool.llamadas[0].sql, /WHERE user_id = \$1/);
+  assert.match(pool.llamadas[0].sql, /ORDER BY updated_at DESC, id DESC/);
+  assert.doesNotMatch(pool.llamadas[0].sql, /LIMIT/);
+  assert.deepEqual(pool.llamadas[0].params, [5]);
+});
+
+test('neutralizarFormula cubre los prefijos de inyección de fórmulas', () => {
+  for (const prefijo of ['=', '+', '-', '@', '\t', '\r']) {
+    assert.equal(
+      bookService.neutralizarFormula(`${prefijo}SUM(A1)`),
+      `'${prefijo}SUM(A1)`,
+      `no se neutralizó el prefijo ${JSON.stringify(prefijo)}`
+    );
+  }
+  assert.equal(bookService.neutralizarFormula('Rayuela'), 'Rayuela');
+  assert.equal(bookService.neutralizarFormula(null), '');
+});
+
+test('celdaCSV entrecomilla comas, comillas y saltos de línea', () => {
+  assert.equal(bookService.celdaCSV('Rayuela'), 'Rayuela');
+  assert.equal(bookService.celdaCSV('Cortázar, Julio'), '"Cortázar, Julio"');
+  assert.equal(bookService.celdaCSV('dice "hola"'), '"dice ""hola"""');
+  assert.equal(bookService.celdaCSV('línea 1\nlínea 2'), '"línea 1\nlínea 2"');
+  assert.equal(bookService.celdaCSV('=2+2'), "'=2+2");
+  assert.equal(bookService.celdaCSV('@cmd'), "'@cmd");
+});
+
+test('filasACSV genera cabecera estable y escapa las celdas', () => {
+  const csv = bookService.filasACSV([
+    {
+      id: 1,
+      title: '=2+2',
+      author: 'Cortázar, Julio',
+      genre: 'Ficción',
+      status: 'leido',
+      rating: 5,
+      notes: 'dice "hola"',
+      cover_url: '',
+      created_at: new Date('2026-01-02T03:04:05.000Z'),
+      updated_at: new Date('2026-01-03T03:04:05.000Z'),
+    },
+  ]);
+
+  const lineas = csv.split('\n');
+  assert.equal(lineas[0], 'id,title,author,genre,status,rating,notes,cover_url,created_at,updated_at');
+  assert.equal(
+    lineas[1],
+    `1,'=2+2,"Cortázar, Julio",Ficción,leido,5,"dice ""hola""",,2026-01-02T03:04:05.000Z,2026-01-03T03:04:05.000Z`
+  );
+});
+
+// ------------------------------------------------------------
+// Importación transaccional
+// ------------------------------------------------------------
+test('importBooks usa BEGIN/COMMIT, inserta todo y libera el cliente', async () => {
+  const insertados = [];
+  pool.setQueryHandler(async (sql, params) => {
+    if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) return { rows: [], rowCount: 0 };
+    if (sql.startsWith('INSERT INTO books')) {
+      insertados.push(params);
+      return { rows: [{ id: insertados.length, title: params[0] }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  const resultado = await bookService.importBooks(7, [
+    { title: 'Dune', author: 'Frank Herbert', genre: 'Ciencia ficción', status: 'leido', rating: 5 },
+    { title: 'Rayuela', author: 'Julio Cortázar' },
+  ]);
+
+  assert.equal(pool.llamadas.length, 4);
+  assert.equal(pool.llamadas[0].sql, 'BEGIN');
+  assert.match(pool.llamadas[1].sql, /^INSERT INTO books/);
+  assert.match(pool.llamadas[2].sql, /^INSERT INTO books/);
+  assert.equal(pool.llamadas[3].sql, 'COMMIT');
+  assert.deepEqual(resultado, {
+    importedCount: 2,
+    books: [
+      { id: 1, title: 'Dune' },
+      { id: 2, title: 'Rayuela' },
+    ],
+  });
+  assert.deepEqual(insertados[0], ['Dune', 'Frank Herbert', 'Ciencia ficción', 'leido', 5, '', '', 7]);
+  assert.deepEqual(insertados[1], ['Rayuela', 'Julio Cortázar', 'General', 'por_leer', 0, '', '', 7]);
+  assert.equal(pool.clientes.length, 1);
+  assert.equal(pool.clientes[0].liberado, true);
+});
+
+test('importBooks hace ROLLBACK y libera el cliente si una fila falla', async () => {
+  let insertos = 0;
+  pool.setQueryHandler(async (sql) => {
+    if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) return { rows: [], rowCount: 0 };
+    if (sql.startsWith('INSERT INTO books')) {
+      insertos += 1;
+      if (insertos === 2) throw new Error('falló la segunda fila');
+      return { rows: [{ id: 1 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  await assert.rejects(
+    () =>
+      bookService.importBooks(7, [
+        { title: 'Dune', author: 'Frank Herbert' },
+        { title: 'Rayuela', author: 'Julio Cortázar' },
+      ]),
+    /falló la segunda fila/
+  );
+
+  const sqls = pool.llamadas.map((llamada) => llamada.sql);
+  assert.equal(sqls[0], 'BEGIN');
+  assert.ok(sqls.includes('ROLLBACK'));
+  assert.ok(!sqls.includes('COMMIT'));
+  assert.equal(pool.clientes[0].liberado, true);
 });
 
 test('los errores del pool se propagan sin silenciarse', async () => {

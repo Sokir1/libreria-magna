@@ -79,10 +79,16 @@ Reglas:
 - `total` es la cantidad de filas que cumplen los filtros (no la de la página).
 - `totalPages` es `ceil(total / limit)`; si no hay filas es `0`.
 - Una página posterior a la última devuelve `data: []` y el `meta` real.
+- En libros, `q` y su alias `search` son equivalentes; el panel de
+  administración usa `search`. `scope=all` (solo admin) pagina el catálogo de
+  todos los usuarios.
 - Por compatibilidad transitoria, `GET /api/books` y `/api/books/search`
   agregan `books` con la misma página, y `GET /api/users` agrega `users`.
   Esos alias contienen **solo la página actual**. El frontend debe migrar a
   `data` + `meta`.
+- `?all=true` quedó **en desuso**: se acepta como alias de `scope=all`, pero ya
+  no desactiva la paginación y la respuesta incluye las cabeceras
+  `Deprecation: true` y `Warning: 299 "..."`.
 
 ### Límites de validación
 
@@ -103,6 +109,7 @@ Reglas:
 | Libro | `rating` | entero de 0 a 5; `0` significa sin calificar. |
 | Libro | `notes` | máximo 2000 caracteres. |
 | Libro | `cover_url` | URL `http(s)` o cadena vacía; máximo 500. |
+| Importación | body | arreglo JSON de hasta 100 libros, cada uno con las reglas de `POST /api/books`. |
 
 Catálogo de `genre`: `General`, `Ficción`, `No ficción`, `Fantasía`,
 `Ciencia ficción`, `Romance`, `Terror`, `Misterio`, `Historia`, `Biografía`,
@@ -129,13 +136,15 @@ incluir al menos uno. Los campos no enviados conservan su valor.
 | 10 | `GET` | `/api/books` | Sesión |
 | 11 | `GET` | `/api/books/search` | Sesión |
 | 12 | `GET` | `/api/books/stats` | Sesión |
-| 13 | `GET` | `/api/books/:id` | Sesión + propietario o admin |
-| 14 | `POST` | `/api/books` | Sesión |
-| 15 | `PUT` | `/api/books/:id` | Sesión + propietario o admin |
-| 16 | `DELETE` | `/api/books/:id` | Sesión + propietario o admin |
-| 17 | `GET` | `/api/users` | Admin |
-| 18 | `PUT` | `/api/users/:id/role` | Admin |
-| 19 | `DELETE` | `/api/users/:id` | Admin |
+| 13 | `GET` | `/api/books/export` | Sesión |
+| 14 | `POST` | `/api/books/import` | Sesión |
+| 15 | `GET` | `/api/books/:id` | Sesión + propietario o admin |
+| 16 | `POST` | `/api/books` | Sesión |
+| 17 | `PUT` | `/api/books/:id` | Sesión + propietario o admin |
+| 18 | `DELETE` | `/api/books/:id` | Sesión + propietario o admin |
+| 19 | `GET` | `/api/users` | Admin |
+| 20 | `PUT` | `/api/users/:id/role` | Admin |
+| 21 | `DELETE` | `/api/users/:id` | Admin |
 
 Además de esas rutas de negocio, el proceso expone `GET /api/csrf-token`,
 `GET /api/docs` (Swagger UI) y `GET /api/docs.json`. La referencia interactiva
@@ -286,8 +295,9 @@ La sesión se refresca con el nuevo nombre. **Errores:** `400` por validación,
 
 ### `GET /api/books`
 
-Listado paginado del usuario autenticado. Un administrador puede pedir todos
-los libros con `?all=true` (compatibilidad con el panel anterior).
+Listado paginado del usuario autenticado. Un administrador puede pedir el
+catálogo de todos los usuarios con `?scope=all`; la paginación, la búsqueda y
+el filtro se aplican igual sobre ese alcance.
 
 **Query**
 
@@ -296,14 +306,20 @@ los libros con `?all=true` (compatibilidad con el panel anterior).
 | `page` | entero | `1` | `>= 1`. |
 | `limit` | entero | `20` | entre `1` y `100`. |
 | `q` | string | — | máximo 100; busca en título y autor sin distinguir mayúsculas. |
+| `search` | string | — | alias de `q` (lo usa el panel de administración). |
 | `status` | enum | — | `por_leer`, `leyendo`, `leido`, `abandonado`. |
 | `sort` | enum | `updated_at` | `updated_at`, `title`, `author`, `rating`. |
 | `order` | enum | `desc` | `asc`, `desc`. |
-| `all` | `true`/`false` | — | Solo admin. `true` devuelve la lista completa sin paginar. |
+| `scope` | enum | `mine` | `mine` (propios) o `all` (todos; solo se honra para admin). |
+| `all` | `true`/`false` | — | **En desuso.** Alias de `scope=all`; ya no quita la paginación. |
 
-La búsqueda escapa `%`, `_` y `\`, por lo que `q` se interpreta literalmente.
-El orden se resuelve con una lista blanca de columnas; un `sort` desconocido
-responde `400`.
+La búsqueda escapa `%`, `_` y `\`, por lo que `q`/`search` se interpreta
+literalmente. El orden se resuelve con una lista blanca de columnas; un `sort`
+desconocido responde `400`.
+
+`all=true` responde con `Deprecation: true` y una cabecera `Warning` que invita
+a migrar a `scope=all`. Para un usuario que no es admin, tanto `scope=all` como
+`all=true` se ignoran: solo ve sus libros.
 
 **200**
 
@@ -337,7 +353,8 @@ responde `400`.
 ### `GET /api/books/search`
 
 Búsqueda paginada por título o autor. Es el mismo listado de `GET /api/books`
-con `q`; acepta `page`, `limit`, `status`, `sort` y `order`.
+con `q` (o su alias `search`); acepta `page`, `limit`, `status`, `sort`,
+`order` y `scope`.
 
 Si `q` falta o queda vacío, responde una lista vacía con `meta.total = 0`
 (comportamiento previo).
@@ -349,25 +366,142 @@ inválida, `401` sin sesión.
 
 ### `GET /api/books/stats`
 
-Resumen del usuario autenticado, calculado en una sola consulta.
+Resumen de lectura del usuario autenticado, calculado en una sola consulta:
+agregados por estado, promedio de calificaciones, géneros más frecuentes y los
+últimos libros terminados.
 
 **200**
 
 ```json
 {
   "stats": {
-    "total": 30,
-    "leidos": 10,
-    "leyendo": 5,
-    "por_leer": 12,
-    "abandonados": 3,
-    "promedio_rating": "4.2"
+    "totalBooks": 30,
+    "byStatus": {
+      "por_leer": 12,
+      "leyendo": 5,
+      "leido": 10,
+      "abandonado": 3
+    },
+    "averageRating": 4.2,
+    "topGenres": [
+      { "genre": "Ficción", "count": 8 },
+      { "genre": "Historia", "count": 5 }
+    ],
+    "recentCompleted": [
+      {
+        "id": 7,
+        "title": "Cien años de soledad",
+        "author": "Gabriel García Márquez",
+        "genre": "Ficción",
+        "rating": 5,
+        "status": "leido",
+        "cover_url": "",
+        "updated_at": "2026-01-20T18:30:00.000Z"
+      }
+    ]
   }
 }
 ```
 
-`abandonados` es aditivo. `promedio_rating` es un string con un decimal, como
-en la versión anterior. **Errores:** `401` sin sesión.
+- `totalBooks` cuenta todos los libros del usuario.
+- `byStatus` incluye siempre las cuatro claves, con `0` cuando no hay libros.
+- `averageRating` es un número con un decimal; `0` si no hay calificaciones
+  mayores que cero.
+- `topGenres` devuelve hasta cinco géneros ordenados por cantidad descendente.
+- `recentCompleted` devuelve hasta cinco libros con estado `leido`, del más
+  reciente al más antiguo.
+
+**Errores:** `401` sin sesión.
+
+---
+
+### `GET /api/books/export`
+
+Descarga **todos** los libros del usuario autenticado (sin paginar) en JSON o
+CSV.
+
+**Query**
+
+| Parámetro | Tipo | Por defecto | Regla |
+| --- | --- | --- | --- |
+| `format` | enum | `json` | `json` o `csv`. |
+
+**200 — JSON** (`Content-Disposition: attachment; filename="libros-magna.json"`)
+
+```json
+{
+  "books": [
+    {
+      "id": 7,
+      "title": "Cien años de soledad",
+      "author": "Gabriel García Márquez",
+      "genre": "Ficción",
+      "status": "leyendo",
+      "rating": 4,
+      "notes": "",
+      "cover_url": "",
+      "created_at": "2026-01-15T12:00:00.000Z",
+      "updated_at": "2026-01-15T12:00:00.000Z"
+    }
+  ]
+}
+```
+
+**200 — CSV** (`Content-Type: text/csv; charset=utf-8`,
+`Content-Disposition: attachment; filename="libros-magna.csv"`)
+
+La cabecera es
+`id,title,author,genre,status,rating,notes,cover_url,created_at,updated_at`.
+Cada celda se entrecomilla si contiene coma, comilla o salto de línea, y las
+comillas internas se duplican. Para evitar **CSV injection**, todo valor que
+empiece con `=`, `+`, `-`, `@`, tabulador o retorno de carro se exporta con un
+apóstrofo delante (`'=SUM(...)`).
+
+**Errores:** `400` si `format` no es válido, `401` sin sesión.
+
+---
+
+### `POST /api/books/import`
+
+Importa un lote de libros para el usuario de la sesión. El cuerpo es un
+**arreglo JSON** de hasta 100 elementos; cada elemento acepta los mismos campos
+y reglas que `POST /api/books` (los valores por defecto también se aplican).
+Los campos desconocidos, incluido `user_id`, se descartan.
+
+**Body**
+
+```json
+[
+  {
+    "title": "Dune",
+    "author": "Frank Herbert",
+    "genre": "Ciencia ficción",
+    "status": "leido",
+    "rating": 5
+  },
+  { "title": "Rayuela", "author": "Julio Cortázar" }
+]
+```
+
+**201**
+
+```json
+{
+  "importedCount": 2,
+  "books": [
+    { "id": 8, "user_id": 2, "title": "Dune", "...": "..." },
+    { "id": 9, "user_id": 2, "title": "Rayuela", "...": "..." }
+  ]
+}
+```
+
+La inserción completa ocurre dentro de una única transacción
+(`BEGIN`/`COMMIT`); si una fila falla, se ejecuta `ROLLBACK` y no queda ninguna
+parcialidad. La validación de todo el lote ocurre antes de abrir la
+transacción.
+
+**Errores:** `400` por validación (incluye más de 100 libros, un elemento
+inválido o un cuerpo que no es arreglo), `401` sin sesión, `403` sin token CSRF.
 
 ---
 
@@ -551,7 +685,9 @@ eliminarse a sí mismo.
 1. **Listados paginados.** `GET /api/books` y `GET /api/books/search` devuelven
    `{ data, meta }`; `GET /api/users` también. Los alias `books` y `users` se
    mantienen temporalmente con la página actual, pero no deben usarse para
-   calcular totales: el total autoritativo está en `meta.total`.
+   calcular totales: el total autoritativo está en `meta.total`. El panel de
+   administración migró de `?all=true` a `scope=all` con `page`, `limit`,
+   `search` y `status`; `all=true` queda como alias en desuso y siempre pagina.
 2. **Recursos ajenos.** Leer, editar o borrar el libro de otro usuario responde
    `404`, no `403`, para no revelar su existencia.
 3. **Registro más estricto.** `password` exige mínimo 8, una letra y un número;
@@ -561,5 +697,10 @@ eliminarse a sí mismo.
    validación agregan `detalles: [{ campo, mensaje }]` y un `requestId`.
 6. **Perfil.** `PUT /api/auth/profile` permite cambiar `name` y `avatar_url`;
    `role` y `email` no se modifican por esta vía.
-7. **Estadísticas.** `GET /api/books/stats` conserva las claves anteriores y
-   agrega `abandonados`; el cálculo se hace en una sola consulta.
+7. **Estadísticas.** `GET /api/books/stats` ahora devuelve `totalBooks`,
+   `byStatus`, `averageRating`, `topGenres` y `recentCompleted`; el cálculo se
+   hace en una sola consulta. El frontend del dashboard y del perfil ya usa
+   esas claves.
+8. **Exportación e importación.** `GET /api/books/export` y
+   `POST /api/books/import` son aditivos: no cambian el contrato del CRUD. La
+   importación está limitada a 100 libros por solicitud y es transaccional.

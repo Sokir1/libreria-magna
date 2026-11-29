@@ -55,10 +55,7 @@ Cada test se marca como omitido con el mensaje
 `npm test` sigue en verde y el runner informa `skipped` en lugar de `fail`:
 
 ```text
-ℹ tests 150
-ℹ pass 119
-ℹ fail 0
-ℹ skipped 31
+(se actualiza tras la verificación)
 ```
 
 ## Variables de entorno
@@ -75,10 +72,10 @@ Cada test se marca como omitido con el mensaje
 | Archivo                             |  Tests | Contenido                                                                                                                                                                                                                                          |
 | ----------------------------------- | -----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/integration/auth.test.js`     |      9 | Registro 201 con sesión, duplicado 409, contraseña débil 400 con `detalles`, login correcto/incorrecto, `/me` con y sin sesión, logout, perfil inválido y válido.                                                                                  |
-| `test/integration/books.test.js`    |     12 | Creación ignorando `user_id` del body, actualización parcial propia, paginación `{ data, meta }`, búsqueda `q`, filtro `status`, aislamiento entre dos usuarios, 404 (no 403) para libros ajenos, borrado propio, stats y `sort` inválido sin 500. |
+| `test/integration/books.test.js`    |     16 | Creación ignorando `user_id` del body, actualización parcial propia, paginación `{ data, meta }`, búsqueda `q`/`search`, filtro `status`, `scope=all` con `all=true` en desuso, aislamiento entre dos usuarios, 404 (no 403) para libros ajenos, borrado propio, stats agregadas, export CSV/JSON con neutralización de fórmulas, importación transaccional validada y `sort` inválido sin 500. |
 | `test/integration/security.test.js` |      5 | Cabeceras de helmet, rutas de admin (401/403/200), `POST` sin y con token CSRF con la configuración real, y 429 en el sexto login fallido.                                                                                                         |
 | `test/integration/sessionSecurity.test.js` | 5 | Regeneración del id al login, degradación de rol inmediata, destrucción de sesión al eliminar la cuenta, límites 120/254 de `users` y eventos de `audit_logs`.                                                                                    |
-| **Total**                           | **31** |                                                                                                                                                                                                                                                    |
+| **Total**                           | **35** |                                                                                                                                                                                                                                                    |
 
 ### `test/support/db.js`
 

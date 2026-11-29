@@ -79,3 +79,31 @@ test('Swagger UI conserva su CSP propia con inline y responde la especificación
   assert.match(especificacion.headers.get('content-type'), /application\/json/);
   assert.match((await especificacion.json()).openapi, /^3\.1/);
 });
+
+test('export e import de libros exigen sesión y no tocan la base', async () => {
+  const exportacion = await fetch(base + '/api/books/export?format=csv');
+  assert.equal(exportacion.status, 401);
+
+  const importacion = await fetch(base + '/api/books/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify([{ title: 'Dune', author: 'Frank Herbert' }]),
+  });
+  assert.equal(importacion.status, 401);
+});
+test('el dashboard incluye el resumen de estadísticas y sus paneles', async () => {
+  const res = await fetch(base + '/dashboard.html');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  for (const id of ['stats-container', 'chart-status', 'chart-genres', 'recent-completed']) {
+    assert.ok(html.includes(`id="${id}"`), `falta el contenedor ${id}`);
+  }
+});
+test('el panel admin incluye la tabla paginada de libros', async () => {
+  const res = await fetch(base + '/admin.html');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  for (const id of ['admin-books-table', 'admin-libros-busqueda', 'paginacion-libros']) {
+    assert.ok(html.includes(`id="${id}"`), `falta el contenedor ${id}`);
+  }
+});

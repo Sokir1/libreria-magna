@@ -5,12 +5,12 @@ Términos que aparecen en el código, la interfaz y esta documentación. Las def
 | Término | Definición | Dónde vive |
 | --- | --- | --- |
 | **Libro** | Registro de una obra en el catálogo de una persona. Tiene título, autor, género, estado, valoración, notas y portada. En la base es una fila de `books`; en la API es el objeto `book`. | `backend/database/database.sql`, `backend/services/bookService.js` |
-| **Catálogo** | Conjunto de libros que pertenece a un usuario. Un lector ve el suyo; un administrador puede ver el de todos con `GET /api/books?all=true`. | `backend/controllers/bookController.js` |
+| **Catálogo** | Conjunto de libros que pertenece a un usuario. Un lector ve el suyo; un administrador puede paginar el de todos con `GET /api/books?scope=all`. | `backend/controllers/bookController.js` |
 | **Estado de lectura** | Situación de un libro dentro del proceso de lectura. Se guarda en `books.status` y solo admite cuatro valores. | `backend/database/database.sql` |
 | **Por leer** (`por_leer`) | Estado inicial por defecto: el libro está en el catálogo pero la lectura no comenzó. | `books.status` |
 | **Leyendo** (`leyendo`) | La lectura está en curso. | `books.status` |
-| **Leído** (`leido`) | La lectura terminó. Es el único estado que cuenta en `stats.leidos`. | `books.status`, `bookService.getStats` |
-| **Abandonado** (`abandonado`) | La lectura se interrumpió de forma deliberada. No tiene contador propio en las estadísticas; suma al total y se deduce en el dashboard. | `books.status`, `frontend/js/books.js` |
+| **Leído** (`leido`) | La lectura terminó. Cuenta en `stats.byStatus.leido` y alimenta `recentCompleted`. | `books.status`, `bookService.getStats` |
+| **Abandonado** (`abandonado`) | La lectura se interrumpió de forma deliberada. Cuenta en `stats.byStatus.abandonado`. | `books.status`, `bookService.getStats` |
 | **Valoración** (`rating`) | Puntaje entero de 0 a 5. `0` y `NULL` significan «sin calificar» para la interfaz; la creación usa `0` cuando no se envía. La columna permite `NULL` y valida el rango con un `CHECK`. | `books.rating`, `bookService` |
 | **Género** (`genre`) | Categoría libre del libro, por ejemplo «Novela» o «Programación». No es un catálogo cerrado: es texto de hasta 100 caracteres y por defecto vale `General`. | `books.genre` |
 | **Nota** (`notes`) | Texto libre asociado a un libro: comentarios, citas o recordatorios. Columna `TEXT`, sin límite práctico en la aplicación. | `books.notes` |

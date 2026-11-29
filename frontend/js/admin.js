@@ -1,13 +1,23 @@
 /* ============================================================
    admin.js — Panel de administración
-   Tabla paginada, cambios de rol y bajas con confirmación.
+   Usuarios con cambios de rol y bajas, más un catálogo de libros
+   paginado y filtrado en el servidor.
    ============================================================ */
 (function () {
   'use strict';
 
   const TAMANO_PAGINA = 8;
+  const TAMANO_LIBROS = 8;
   const ETIQUETAS_ROL = { admin: 'Administrador', user: 'Usuario', visitante: 'Visitante' };
   const CLASES_ROL = { admin: 'insignia--admin', user: 'insignia--usuario', visitante: 'insignia--visitante' };
+
+  const ICONO_EDITAR =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
+    '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+
+  const ICONO_ELIMINAR =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
+    '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
 
   function iniciarAdmin() {
     const tbody = document.getElementById('users-table');
@@ -15,10 +25,18 @@
 
     const estado = {
       usuarios: [],
+      usuariosTotal: 0,
       libros: [],
       pagina: 1,
       usuarioActual: null,
       cargando: false,
+      librosPagina: 1,
+      librosTotal: 0,
+      librosTotalPaginas: 0,
+      librosBusqueda: '',
+      librosEstado: '',
+      cargandoLibros: false,
+      librosSecuencia: 0,
     };
 
     const errorEl = document.getElementById('admin-error');
@@ -29,15 +47,26 @@
     const indicador = document.getElementById('usuarios-indicador');
     const contador = document.getElementById('usuarios-contador');
 
+    const tbodyLibros = document.getElementById('admin-books-table');
+    const librosContador = document.getElementById('admin-libros-contador');
+    const librosPaginacion = document.getElementById('paginacion-libros');
+    const librosAnterior = document.getElementById('libros-anterior');
+    const librosSiguiente = document.getElementById('libros-siguiente');
+    const librosIndicador = document.getElementById('libros-indicador');
+    const entradaLibros = document.getElementById('admin-libros-busqueda');
+    const filtroLibros = document.getElementById('admin-libros-estado');
+
+    let temporizadorLibros = null;
+
     function anunciar(mensaje) {
       if (feedback) feedback.textContent = mensaje;
     }
 
-    function filaVacia(mensaje, conAccion) {
+    function filaVacia(mensaje, conAccion, columnas = 6) {
       return (
-        '<tr><td colspan="6">' +
+        `<tr><td colspan="${columnas}">` +
         ui.emptyState({
-          titulo: conAccion ? 'No se pudieron cargar los usuarios' : 'Sin usuarios',
+          titulo: conAccion ? 'No se pudieron cargar los datos' : 'Sin resultados',
           mensaje,
           accion: conAccion ? { texto: 'Reintentar' } : null,
         }) +
@@ -66,13 +95,12 @@
         opcionesRol(usuario.role) +
         '</select>' +
         `<button class="boton-icono boton-icono--peligro" type="button" data-accion="eliminar" data-id="${ui.escapeHTML(usuario.id)}" aria-label="Eliminar a ${nombre}" title="Eliminar usuario">` +
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
-        '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>' +
-        '</svg></button></div>'
+        ICONO_ELIMINAR +
+        '</button></div>'
       );
     }
 
-    function render() {
+    function renderUsuarios() {
       const total = estado.usuarios.length;
       const paginas = Math.max(1, Math.ceil(total / TAMANO_PAGINA));
       estado.pagina = Math.min(Math.max(1, estado.pagina), paginas);
@@ -114,16 +142,19 @@
       if (indicador) indicador.textContent = `Página ${estado.pagina} de ${paginas}`;
     }
 
-    function actualizarEstadisticas(libros) {
+    function actualizarTotalUsuarios(total) {
       const totalUsuarios = document.getElementById('admin-total-users');
-      const totalLibros = document.getElementById('admin-total-books');
-      const totalLeidos = document.getElementById('admin-total-leidos');
-      if (totalUsuarios) totalUsuarios.textContent = String(estado.usuarios.length);
-      if (totalLibros) totalLibros.textContent = String(libros.length);
-      if (totalLeidos) totalLeidos.textContent = String(libros.filter((libro) => libro.status === 'leido').length);
+      if (totalUsuarios) totalUsuarios.textContent = String(Number(total) || 0);
     }
 
-    async function cargar() {
+    function actualizarResumenLibros(libros, leidos) {
+      const totalLibros = document.getElementById('admin-total-books');
+      const totalLeidos = document.getElementById('admin-total-leidos');
+      if (totalLibros) totalLibros.textContent = String(Number(libros) || 0);
+      if (totalLeidos) totalLeidos.textContent = String(Number(leidos) || 0);
+    }
+
+    async function cargarUsuarios() {
       if (estado.cargando) return;
       estado.cargando = true;
       ui.ocultarAlerta(errorEl);
@@ -131,17 +162,14 @@
       if (paginacion) paginacion.hidden = true;
 
       try {
-        const [respuestaUsuarios, respuestaLibros] = await Promise.all([
-          api.get('/users'),
-          api.get('/books?all=true'),
-        ]);
-        estado.usuarios = main.normalizarLista(respuestaUsuarios, ['users', 'usuarios']);
-        estado.libros = main.normalizarLista(respuestaLibros);
-        actualizarEstadisticas(estado.libros);
-        render();
+        const respuesta = await api.get('/users');
+        estado.usuarios = main.normalizarLista(respuesta, ['users', 'usuarios']);
+        estado.usuariosTotal = Number(respuesta?.meta?.total ?? estado.usuarios.length) || 0;
+        actualizarTotalUsuarios(estado.usuariosTotal);
+        renderUsuarios();
         anunciar(`${estado.usuarios.length} usuarios cargados.`);
       } catch (error) {
-        const mensaje = error?.message || 'No se pudieron cargar los datos del panel.';
+        const mensaje = error?.message || 'No se pudieron cargar los usuarios.';
         ui.mostrarAlerta(errorEl, mensaje);
         ui.toast(mensaje, 'error');
         tbody.innerHTML = filaVacia(mensaje, true);
@@ -149,6 +177,132 @@
       } finally {
         estado.cargando = false;
       }
+    }
+
+    /**
+     * Resumen global independiente de los filtros de la tabla. Usa dos
+     * consultas paginadas de una fila: el total autoritativo está en meta.
+     */
+    async function cargarResumenLibros() {
+      try {
+        const [todos, leidos] = await Promise.all([
+          api.get('/books?scope=all&limit=1'),
+          api.get('/books?scope=all&status=leido&limit=1'),
+        ]);
+        actualizarResumenLibros(todos?.meta?.total, leidos?.meta?.total);
+      } catch {
+        /* El panel sigue siendo usable aunque falle el resumen. */
+      }
+    }
+
+    function accionLibro(libro) {
+      const id = ui.escapeHTML(libro.id);
+      const titulo = ui.escapeHTML(libro.title || 'este libro');
+      return (
+        '<div class="tabla__acciones">' +
+        `<a class="boton-icono boton-icono--sobre" href="edit-item.html?id=${encodeURIComponent(libro.id)}" aria-label="Editar ${titulo}" title="Editar libro">${ICONO_EDITAR}</a>` +
+        `<button class="boton-icono boton-icono--sobre boton-icono--peligro" type="button" data-accion="eliminar-libro" data-id="${id}" aria-label="Eliminar ${titulo}" title="Eliminar libro">${ICONO_ELIMINAR}</button>` +
+        '</div>'
+      );
+    }
+
+    function renderLibros() {
+      const total = estado.librosTotal;
+      const paginas = Math.max(1, estado.librosTotalPaginas);
+      const inicio = (estado.librosPagina - 1) * TAMANO_LIBROS;
+      const visibles = estado.libros;
+
+      if (estado.librosPagina > paginas && total > 0) {
+        estado.librosPagina = paginas;
+        cargarLibros();
+        return;
+      }
+
+      if (!visibles.length) {
+        tbodyLibros.innerHTML = filaVacia(
+          estado.librosBusqueda || estado.librosEstado
+            ? 'No hay libros que coincidan con la búsqueda o el filtro.'
+            : 'Todavía no hay libros registrados.',
+          false,
+          8
+        );
+        if (librosContador) librosContador.textContent = '0 libros';
+        if (librosPaginacion) librosPaginacion.hidden = true;
+        return;
+      }
+
+      tbodyLibros.innerHTML = visibles
+        .map((libro) => {
+          const titulo = ui.escapeHTML(libro.title || 'Libro sin título');
+          return (
+            `<tr data-id="${ui.escapeHTML(libro.id)}">` +
+            `<td class="tabla__id">${ui.escapeHTML(libro.id)}</td>` +
+            `<td><a class="enlace" href="edit-item.html?id=${encodeURIComponent(libro.id)}">${titulo}</a></td>` +
+            `<td>${ui.escapeHTML(libro.author || '—')}</td>` +
+            `<td class="tabla__correo">${ui.escapeHTML(libro.owner_name || '—')}</td>` +
+            `<td>${ui.badgeEstado(libro.status)}</td>` +
+            `<td>${ui.formatearRating(libro.rating)}</td>` +
+            `<td>${ui.formatearFecha(libro.updated_at)}</td>` +
+            `<td>${accionLibro(libro)}</td>` +
+            '</tr>'
+          );
+        })
+        .join('');
+
+      if (librosContador) {
+        librosContador.textContent = `Mostrando ${inicio + 1}–${inicio + visibles.length} de ${total} ${total === 1 ? 'libro' : 'libros'}`;
+      }
+      if (librosPaginacion) librosPaginacion.hidden = total <= 0;
+      if (librosAnterior) librosAnterior.disabled = estado.librosPagina <= 1;
+      if (librosSiguiente) librosSiguiente.disabled = estado.librosPagina >= paginas;
+      if (librosIndicador) librosIndicador.textContent = `Página ${estado.librosPagina} de ${paginas}`;
+    }
+
+    async function cargarLibros() {
+      if (!tbodyLibros) return;
+      estado.cargandoLibros = true;
+      const secuencia = ++estado.librosSecuencia;
+
+      tbodyLibros.innerHTML = ui.skeleton('tabla', TAMANO_LIBROS);
+      if (librosPaginacion) librosPaginacion.hidden = true;
+
+      const parametros = new URLSearchParams({
+        scope: 'all',
+        page: String(estado.librosPagina),
+        limit: String(TAMANO_LIBROS),
+      });
+      if (estado.librosBusqueda) parametros.set('search', estado.librosBusqueda);
+      if (estado.librosEstado) parametros.set('status', estado.librosEstado);
+
+      try {
+        const respuesta = await api.get(`/books?${parametros.toString()}`);
+        if (secuencia !== estado.librosSecuencia) return;
+
+        const meta = respuesta?.meta || {};
+        estado.libros = main.normalizarLista(respuesta);
+        estado.librosTotal = Number(meta.total) || 0;
+        estado.librosTotalPaginas = Number(meta.totalPages) || 0;
+        renderLibros();
+        anunciar(`${estado.librosTotal} libros en el catálogo.`);
+      } catch (error) {
+        if (secuencia !== estado.librosSecuencia) return;
+        const mensaje = error?.message || 'No se pudieron cargar los libros.';
+        ui.mostrarAlerta(errorEl, mensaje);
+        ui.toast(mensaje, 'error');
+        tbodyLibros.innerHTML = filaVacia(mensaje, true, 8);
+        if (librosContador) librosContador.textContent = 'No se pudo cargar el catálogo.';
+        if (librosPaginacion) librosPaginacion.hidden = true;
+      } finally {
+        if (secuencia === estado.librosSecuencia) estado.cargandoLibros = false;
+      }
+    }
+
+    function irAPaginaLibros(destino) {
+      const paginas = Math.max(1, estado.librosTotalPaginas);
+      const pagina = Math.min(Math.max(1, destino), paginas);
+      if (pagina === estado.librosPagina) return;
+      estado.librosPagina = pagina;
+      cargarLibros();
     }
 
     async function cambiarRol(select) {
@@ -209,16 +363,45 @@
       try {
         await api.del(`/users/${encodeURIComponent(id)}`);
         estado.usuarios = estado.usuarios.filter((item) => String(item.id) !== String(id));
-        estado.libros = estado.libros.filter((libro) => String(libro.user_id) !== String(id));
         const paginas = Math.max(1, Math.ceil(estado.usuarios.length / TAMANO_PAGINA));
         if (estado.pagina > paginas) estado.pagina = paginas;
-        render();
-        actualizarEstadisticas(estado.libros);
+        estado.usuariosTotal = Math.max(0, estado.usuariosTotal - 1);
+        renderUsuarios();
+        actualizarTotalUsuarios(estado.usuariosTotal);
+        cargarResumenLibros();
+        cargarLibros();
         ui.toast(`Se eliminó la cuenta de ${nombre}.`, 'exito');
         anunciar(`Usuario ${nombre} eliminado.`);
       } catch (error) {
         ui.setLoading(boton, false);
         const mensaje = error?.message || 'No se pudo eliminar el usuario.';
+        ui.mostrarAlerta(errorEl, mensaje);
+        ui.toast(mensaje, 'error');
+      }
+    }
+
+    async function eliminarLibro(id, boton) {
+      const libro = estado.libros.find((item) => String(item.id) === String(id));
+      const titulo = libro?.title || 'este libro';
+      const confirmado = await ui.confirmar({
+        titulo: 'Eliminar libro',
+        mensaje: `¿Quieres eliminar «${titulo}»? Esta acción no se puede deshacer.`,
+        textoOk: 'Eliminar',
+        textoCancelar: 'Conservar',
+        peligro: true,
+      });
+      if (!confirmado) return;
+
+      ui.setLoading(boton, true);
+      try {
+        await api.del(`/books/${encodeURIComponent(id)}`);
+        ui.toast('Libro eliminado del catálogo.', 'exito');
+        anunciar(`Libro «${titulo}» eliminado.`);
+        await cargarLibros();
+        cargarResumenLibros();
+      } catch (error) {
+        ui.setLoading(boton, false);
+        const mensaje = error?.message || 'No se pudo eliminar el libro.';
         ui.mostrarAlerta(errorEl, mensaje);
         ui.toast(mensaje, 'error');
       }
@@ -235,14 +418,25 @@
         eliminarUsuario(eliminar.dataset.id, eliminar);
         return;
       }
-      if (evento.target.closest('[data-empty-action]')) cargar();
+      if (evento.target.closest('[data-empty-action]')) cargarUsuarios();
     });
+
+    if (tbodyLibros) {
+      tbodyLibros.addEventListener('click', (evento) => {
+        const eliminar = evento.target.closest('[data-accion="eliminar-libro"]');
+        if (eliminar) {
+          eliminarLibro(eliminar.dataset.id, eliminar);
+          return;
+        }
+        if (evento.target.closest('[data-empty-action]')) cargarLibros();
+      });
+    }
 
     if (botonAnterior) {
       botonAnterior.addEventListener('click', () => {
         if (estado.pagina > 1) {
           estado.pagina -= 1;
-          render();
+          renderUsuarios();
         }
       });
     }
@@ -251,8 +445,34 @@
         const paginas = Math.max(1, Math.ceil(estado.usuarios.length / TAMANO_PAGINA));
         if (estado.pagina < paginas) {
           estado.pagina += 1;
-          render();
+          renderUsuarios();
         }
+      });
+    }
+
+    if (librosAnterior) {
+      librosAnterior.addEventListener('click', () => irAPaginaLibros(estado.librosPagina - 1));
+    }
+    if (librosSiguiente) {
+      librosSiguiente.addEventListener('click', () => irAPaginaLibros(estado.librosPagina + 1));
+    }
+
+    if (entradaLibros) {
+      entradaLibros.addEventListener('input', () => {
+        estado.librosBusqueda = entradaLibros.value.trim();
+        window.clearTimeout(temporizadorLibros);
+        temporizadorLibros = window.setTimeout(() => {
+          estado.librosPagina = 1;
+          cargarLibros();
+        }, 300);
+      });
+    }
+
+    if (filtroLibros) {
+      filtroLibros.addEventListener('change', () => {
+        estado.librosEstado = filtroLibros.value;
+        estado.librosPagina = 1;
+        cargarLibros();
       });
     }
 
@@ -265,7 +485,7 @@
         window.setTimeout(() => window.location.assign('dashboard.html'), 2600);
         return;
       }
-      cargar();
+      Promise.all([cargarUsuarios(), cargarResumenLibros(), cargarLibros()]);
     });
   }
 

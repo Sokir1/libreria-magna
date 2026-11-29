@@ -1541,6 +1541,41 @@ code {
   accent-color: var(--color-primario);
 }
 
+/* ---------- Panel de administración: filtros de libros ---------- */
+.admin-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-3);
+  margin-bottom: var(--espacio-2);
+}
+
+.admin-filtros .buscador__control {
+  flex: 1 1 260px;
+  max-width: 520px;
+}
+
+.admin-filtros__etiqueta {
+  color: var(--color-texto-suave);
+  font-family: var(--fuente-ui);
+  font-size: 0.67rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.admin-filtros .campo__control--compacto {
+  min-width: 150px;
+  max-width: 200px;
+}
+
+#admin-libros-contador {
+  margin: 0;
+  font-family: var(--fuente-ui);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .catalogo__resumen {
   display: flex;
   align-items: center;
@@ -2075,6 +2110,51 @@ code {
   font-size: 0.92rem;
   font-style: italic;
   text-align: center;
+}
+
+/* ---------- Dashboard: últimos libros terminados ---------- */
+.lista-terminados__items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lista-terminados__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--color-borde);
+}
+
+.lista-terminados__item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.lista-terminados__titulo {
+  color: var(--color-texto);
+  font-family: var(--fuente-titulo);
+  font-size: 1.08rem;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.lista-terminados__titulo:hover,
+.lista-terminados__titulo:focus-visible {
+  color: var(--color-primario);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.lista-terminados__meta {
+  color: var(--color-texto-suave);
+  font-family: var(--fuente-ui);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
 }
 
 /* ---------- Estados vacíos ---------- */

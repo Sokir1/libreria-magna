@@ -14,7 +14,12 @@ const {
   pagina,
   limite,
   busqueda,
+  busquedaSearch,
 } = require('./comunes');
+
+const MAX_LIBROS_IMPORTACION = 100;
+const FORMATOS_EXPORTACION = Object.freeze(['json', 'csv']);
+const ALCANCES_LISTADO = Object.freeze(['mine', 'all']);
 
 const titulo = z
   .string({
@@ -89,15 +94,25 @@ const libroActualizar = z
 const consultaListado = z.object({
   page: pagina,
   limit: limite,
+  // `q` es el nombre histórico; el panel usa `search`. El controlador
+  // resuelve uno u otro sin que se dupliquen reglas de validación.
   q: busqueda,
+  search: busquedaSearch,
   status: z.preprocess(ausenteSiVacio, estado.optional()),
   sort: z.preprocess(
     ausenteSiVacio,
     z.enum(CAMPOS_ORDEN, mensajeEnum('sort', CAMPOS_ORDEN)).default('updated_at')
   ),
   order: z.preprocess(ausenteSiVacio, z.enum(DIRECCIONES, mensajeEnum('order', DIRECCIONES)).default('desc')),
-  // Compatibilidad con el panel admin anterior: ?all=true devuelve la
-  // lista completa (solo se honra para administradores en el controlador).
+  // Alcance del listado. Un usuario común siempre ve sus propios libros;
+  // `all` solo lo honra el controlador cuando la sesión es de admin.
+  scope: z.preprocess(
+    ausenteSiVacio,
+    z.enum(ALCANCES_LISTADO, mensajeEnum('scope', ALCANCES_LISTADO)).default('mine')
+  ),
+  // Parámetro legado. Ya no desactiva la paginación: se conserva durante
+  // la transición como alias de scope=all y el controlador avisa de su
+  // desuso con la cabecera Warning.
   all: z.preprocess(
     ausenteSiVacio,
     z
@@ -107,10 +122,32 @@ const consultaListado = z.object({
   ),
 });
 
+// GET /api/books/export?format=json|csv
+const consultaExportacion = z.object({
+  format: z.preprocess(
+    ausenteSiVacio,
+    z.enum(FORMATOS_EXPORTACION, mensajeEnum('format', FORMATOS_EXPORTACION)).default('json')
+  ),
+});
+
+// POST /api/books/import: arreglo de libros ya validados con las mismas
+// reglas que el alta individual. El tope evita transacciones enormes.
+const importacionLibros = z
+  .array(libroCrear, {
+    invalid_type_error: 'El cuerpo debe ser un arreglo de libros',
+    required_error: 'El cuerpo debe ser un arreglo de libros',
+  })
+  .max(MAX_LIBROS_IMPORTACION, `No se pueden importar más de ${MAX_LIBROS_IMPORTACION} libros por solicitud`);
+
 module.exports = {
   libroCrear,
   libroActualizar,
   consultaListado,
+  consultaExportacion,
+  importacionLibros,
+  MAX_LIBROS_IMPORTACION,
+  FORMATOS_EXPORTACION,
+  ALCANCES_LISTADO,
   // Alias histórico: /api/books/search usa la misma consulta paginada.
   consultaBusqueda: consultaListado,
 };
