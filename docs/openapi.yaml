@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Librería Magna API
-  version: 1.0.0
+  version: 3.0.0
   description: |
     API HTTP/JSON de Librería Magna, una biblioteca personal con catálogo de
     libros, seguimiento de lectura, usuarios y panel de administración.

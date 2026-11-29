@@ -1,6 +1,6 @@
 {
   "name": "libreria-magna",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "Biblioteca personal con catálogo, seguimiento de lecturas y administración",
   "main": "server.js",
   "engines": {

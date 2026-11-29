@@ -6,6 +6,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-11-29
+
 ### Añadido
 
 - Endpoint de readiness `GET /api/ready` (`200` con base disponible, `503` sin ella).
@@ -88,5 +90,6 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Cabecera `X-Powered-By` deshabilitada y CORS no habilitado: la API y el frontend comparten origen.
 - Consultas a PostgreSQL con parámetros enlazados.
 
-[Unreleased]: https://github.com/Sokir1/libreria-magna/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Sokir1/libreria-magna/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/Sokir1/libreria-magna/compare/v2.0.0...v3.0.0
 [1.0.0]: https://github.com/Sokir1/libreria-magna/releases/tag/v1.0.0
