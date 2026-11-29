@@ -19,6 +19,7 @@ const express = require('express');
 const passport = require('./config/passport');
 const { config } = require('./config/env');
 const { logger, requestLogger } = require('./lib/logger');
+const { middlewareDeMetricas } = require('./lib/metrics');
 const { construirMiddlewareSesion } = require('./lib/sessionStore');
 const {
   aplicarConfiguracionSegura,
@@ -35,6 +36,7 @@ const authRoutes = require('./routes/authRoutes');
 const bookRoutes = require('./routes/bookRoutes');
 const userRoutes = require('./routes/userRoutes');
 const docsRoutes = require('./routes/docsRoutes');
+const opsRoutes = require('./routes/opsRoutes');
 
 const app = express();
 
@@ -46,6 +48,10 @@ app.use(cookieParserMiddleware);
 
 // ---------- 2. Logs y requestId ----------
 app.use(requestLogger);
+
+// Contador e histograma de peticiones para GET /api/metrics. Se registra
+// antes de las rutas para observar también 404 y respuestas de error.
+app.use(middlewareDeMetricas);
 
 // Documentación antes del límite global: la UI y sus recursos estáticos no
 // consumen el cupo de 300 peticiones cada 15 minutos.
@@ -82,7 +88,10 @@ app.use('/js', express.static(path.join(frontendDir, 'js'), opcionesEstaticos));
 app.use('/assets', express.static(path.join(frontendDir, 'assets'), opcionesEstaticos));
 
 // ---------- 8. Rutas de la API ----------
+// Liveness: barato, sin base de datos. Readiness y métricas viven en
+// routes/opsRoutes.js para mantener este archivo mínimo.
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+app.use('/api', opsRoutes);
 
 // Límites específicos antes de entrar a cada router.
 app.use('/api/auth/login', loginLimiter);

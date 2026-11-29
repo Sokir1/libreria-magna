@@ -11,7 +11,7 @@
     "dev": "node server.js",
     "test": "node --test",
     "test:integration": "node --test \"test/integration/*.test.js\"",
-    "test:coverage": "c8 --reporter=text --reporter=lcov --reporter=text-summary node --test",
+    "test:coverage": "c8 --reporter=text --reporter=lcov --reporter=text-summary --check-coverage --lines 83 --statements 83 --branches 86.05 --functions 68 node --test",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.{js,json,md,css,html}\"",
