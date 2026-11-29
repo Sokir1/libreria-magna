@@ -227,12 +227,10 @@ test('DELETE del libro propio lo elimina y luego responde 404', { skip }, async 
 
   const respuesta = await cliente.delete(`/api/books/${libro.id}`);
 
-  // TODO(bug): la consigna de esta tarea espera 204 sin cuerpo. El contrato
-  // vigente (docs/API.md:453) y bookController.js:123 responden 200 con
-  // { message }. Se documenta el comportamiento actual; el controlador
-  // pertenece a otra tarea y no se modifica.
-  assert.equal(respuesta.status, 200);
-  assert.equal(respuesta.body.message, 'Libro eliminado');
+  // 204 sin cuerpo, como documenta docs/API.md. El cliente del frontend
+  // (frontend/js/api.js) trata 204 como éxito vacío.
+  assert.equal(respuesta.status, 204);
+  assert.equal(respuesta.text, '');
 
   const despues = await cliente.get(`/api/books/${libro.id}`);
   assert.equal(despues.status, 404);

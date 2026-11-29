@@ -450,11 +450,7 @@ existe o no es propio.
 Elimina el libro del usuario o cualquiera si es admin. Si no existe o no es
 propio, responde `404`.
 
-**200**
-
-```json
-{ "message": "Libro eliminado" }
-```
+**204** (sin cuerpo)
 
 **Errores:** `400` si `id` no es válido, `401` sin sesión, `404` si no existe o
 no es propio.

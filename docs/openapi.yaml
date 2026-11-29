@@ -827,20 +827,8 @@ paths:
         - cookieAuth: []
           csrfToken: []
       responses:
-        "200":
-          description: Libro eliminado.
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - message
-                properties:
-                  message:
-                    type: string
-                    const: Libro eliminado
-              example:
-                message: Libro eliminado
+        "204":
+          description: Libro eliminado, sin cuerpo de respuesta.
         "400":
           $ref: "#/components/responses/Validacion"
         "401":

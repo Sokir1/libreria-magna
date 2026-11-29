@@ -120,7 +120,8 @@ async function deleteBook(req, res) {
   });
 
   if (!eliminado) return responderError(req, res, 404, 'Libro no encontrado');
-  return res.json({ message: 'Libro eliminado' });
+  // 204 sin cuerpo: el cliente (frontend/js/api.js) ya trata 204 como exito vacio.
+  return res.status(204).end();
 }
 
 module.exports = {
