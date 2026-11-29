@@ -20,10 +20,7 @@ function rutaExenta(ruta) {
 }
 
 // Derivamos una clave propia para CSRF a partir del secreto de sesión.
-const secretoCsrf = crypto
-  .createHash('sha256')
-  .update(`${config.sessionSecret}:csrf-v1`)
-  .digest('hex');
+const secretoCsrf = crypto.createHash('sha256').update(`${config.sessionSecret}:csrf-v1`).digest('hex');
 
 const utilidadesCsrf = doubleCsrf({
   getSecret: () => secretoCsrf,

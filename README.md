@@ -83,8 +83,8 @@ Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
 
 ```powershell
 cd backend
-npm test                  # 129 casos: 103 se ejecutan sin base; 26 de integración se omiten sin TEST_DATABASE_URL
-npm run test:coverage     # cobertura con c8 (services 100 %, schemas 99 %, middleware 91 %)
+npm test                  # 150 casos: 119 se ejecutan sin base; 31 de integración se omiten sin TEST_DATABASE_URL
+npm run test:coverage     # cobertura con c8 (unitarias + HTTP)
 npm run lint              # ESLint 9 (flat config)
 npm run format:check      # Prettier
 ```
@@ -109,10 +109,14 @@ cada pull request y semanalmente.
 
 ## Seguridad
 
-- Cabeceras con **helmet** y CSP explícita, sin `X-Powered-By`.
+- Cabeceras con **helmet** y CSP estricta (`'self'`, sin CDN), sin `X-Powered-By`.
 - **CSRF** double-submit (`lm.csrf` + `x-csrf-token`) y **límites de intentos** por ruta.
 - Contraseñas con **bcrypt** y validación de entrada con **zod** en cada endpoint.
-- Sesión en **PostgreSQL** (`connect-pg-simple`), cookie `httpOnly` y `sameSite=lax`.
+- Sesión en **PostgreSQL** (`connect-pg-simple`), cookie `httpOnly`, `sameSite=lax` y
+  **regeneración del id** en login, registro y callback de Google.
+- **Rol y existencia revalidados** en PostgreSQL en cada petición protegida: una baja o
+  degradación de rol rige de inmediato.
+- **Auditoría** en `audit_logs` de login, registro, cambios de rol y bajas de usuarios.
 - Autorización por propietario en libros (un libro ajeno responde 404) y rutas de admin protegidas.
 - Logs estructurados con `pino` y un `requestId` por petición.
 
@@ -161,8 +165,10 @@ volver a sembrar solo lo demo. Detalle: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md)
 
 - Las portadas aceptan URL externa; no hay subida de archivos.
 - El frontend sirve fuentes, estilos, scripts e imágenes desde `frontend/assets`;
-  no usa CDNs. La CSP todavía permite orígenes de CDN heredados, una deuda
-  registrada en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+  no usa CDNs y la CSP no declara orígenes externos. Las portadas con URL externa
+  muestran el marcador local.
+- Los eventos de auditoría se guardan sin transacción junto a la operación de
+  negocio: son *best effort* y nunca bloquean la respuesta.
 - No hay cola de trabajos ni envío de correos: la recuperación de contraseña no
   está implementada.
 - Las imágenes de arte clásico conservan su procedencia; revisá su licencia

@@ -231,23 +231,17 @@ limitado; en Linux/Docker `docker stop` envía `SIGTERM` y el flujo funciona nor
 
 ## 10. Limitaciones operativas conocidas
 
-- **Rol cacheado en la sesión.** `requireAdmin` lee `req.session.user.role`. Si
-  cambiás el rol de una persona, el cambio no rige hasta que vuelva a iniciar
-  sesión. Para un cambio urgente, cerrá sus sesiones desde la base o pedile que
-  cierre sesión y vuelva a entrar.
-- **Sin regeneración del id de sesión.** El login no llama a
-  `req.session.regenerate()`; está registrado como deuda en
-  [ARCHITECTURE.md](ARCHITECTURE.md#8-deuda-técnica-conocida-y-hoja-de-ruta).
-- **CSP con orígenes heredados.** El frontend ya no carga Bootstrap, Chart.js,
-  jsPDF ni Google Fonts, pero la CSP de `backend/middleware/security.js` todavía
-  permite los CDN antiguos. No bloquea la UI; retirarlos es una mejora pendiente.
 - **Límites en memoria.** Los contadores de `express-rate-limit` viven en el
   proceso. Con varias instancias, cada una aplica su propio cupo; para compartirlo
   hace falta un almacén externo.
-- **Columnas más angostas que la API.** `users.name` es `VARCHAR(100)` y
-  `users.email` es `VARCHAR(150)`, mientras que zod acepta 120 y 254 caracteres.
-  Un valor válido para la API pero más largo responde `400` (SQLSTATE `22001`) en
-  lugar de guardarse. La corrección requiere una migración de esquema.
+- **Auditoría best effort.** `audit_logs` registra login, registro, cambios de rol
+  y bajas. El evento se inserta después de la operación: si la tabla no está
+  disponible se loguea un aviso y la petición sigue. Aplicá la migración
+  `002_alinear_usuarios_y_auditoria.sql` para habilitarla. No se guardan
+  contraseñas ni hashes.
+- **Portadas externas y CSP.** La CSP solo permite imágenes del mismo origen o
+  `data:`. Las portadas con URL externa muestran el marcador local hasta que se
+  sirvan desde `frontend/assets/`.
 - **Google OAuth.** Sin credenciales, el botón informa que no está configurado y
   el acceso local sigue funcionando. Si una cuenta local ya existe con el mismo
   email, el primer acceso con Google se vincula sin verificación adicional.

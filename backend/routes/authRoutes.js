@@ -51,16 +51,8 @@ router.get('/google', (req, res, next) => {
 router.get(
   '/google/callback',
   passport.authenticate('google', { failureRedirect: '/login.html?error=google' }),
-  (req, res) => {
-    // Autenticación exitosa: guardar en sesión
-    req.session.user = {
-      id: req.user.id,
-      name: req.user.name,
-      email: req.user.email,
-      role: req.user.role,
-    };
-    res.redirect('/dashboard.html');
-  }
+  // Autenticación exitosa: regenera la sesión antes de guardar el usuario.
+  asyncHandler(authController.googleCallback)
 );
 
 module.exports = router;

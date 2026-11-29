@@ -6,28 +6,76 @@ const pool = require('../config/db');
 let server, base;
 before(async () => {
   server = app.listen(0, '127.0.0.1');
-  await new Promise(resolve => server.once('listening', resolve));
+  await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(async () => { await new Promise(resolve => server.close(resolve)); await pool.end(); });
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  await pool.end();
+});
 test('health responde sin base de datos', async () => {
   const res = await fetch(base + '/api/health');
-  assert.equal(res.status, 200); assert.deepEqual(await res.json(), { status: 'ok' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { status: 'ok' });
 });
 test('página y assets se sirven desde el mismo origen', async () => {
   for (const path of ['/', '/css/styles.css', '/js/main.js']) {
-    const res = await fetch(base + path); assert.equal(res.status, 200);
+    const res = await fetch(base + path);
+    assert.equal(res.status, 200);
   }
 });
 test('API privada rechaza visitantes', async () => {
-  const res = await fetch(base + '/api/auth/me'); assert.equal(res.status, 401);
+  const res = await fetch(base + '/api/auth/me');
+  assert.equal(res.status, 401);
 });
 test('registro incompleto se valida sin consultar la base', async () => {
   const res = await fetch(base + '/api/auth/register', {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:'invalid'})
-  }); assert.equal(res.status, 400);
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'invalid' }),
+  });
+  assert.equal(res.status, 400);
 });
 test('no habilita origen arbitrario con credenciales', async () => {
-  const res = await fetch(base + '/api/health', {headers:{Origin:'https://example.com'}});
+  const res = await fetch(base + '/api/health', { headers: { Origin: 'https://example.com' } });
   assert.equal(res.headers.get('access-control-allow-origin'), null);
+});
+
+test('la CSP es estricta: solo mismo origen y sin CDN heredados', async () => {
+  for (const ruta of ['/', '/api/health']) {
+    const res = await fetch(base + ruta);
+    assert.equal(res.status, 200);
+    const csp = res.headers.get('content-security-policy');
+    assert.ok(csp, `falta CSP en ${ruta}`);
+
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /script-src 'self'(?:;|$)/);
+    assert.match(csp, /img-src 'self' data:/);
+    assert.match(csp, /object-src 'none'/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.doesNotMatch(
+      csp,
+      /cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com/,
+      `la CSP no debe permitir CDNs: ${csp}`
+    );
+    assert.doesNotMatch(csp, /https:/, `la CSP no debe permitir orígenes externos: ${csp}`);
+  }
+});
+
+test('Swagger UI conserva su CSP propia con inline y responde la especificación', async () => {
+  const docs = await fetch(base + '/api/docs/');
+  assert.equal(docs.status, 200);
+
+  const csp = docs.headers.get('content-security-policy');
+  assert.ok(csp, 'faltan cabeceras de la documentación');
+  assert.match(csp, /script-src 'self' 'unsafe-inline'/);
+  assert.match(csp, /style-src 'self' 'unsafe-inline'/);
+  assert.match(csp, /img-src 'self' data:/);
+  assert.doesNotMatch(csp, /cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com/);
+  assert.match(await docs.text(), /swagger-ui/i);
+
+  const especificacion = await fetch(base + '/api/docs.json');
+  assert.equal(especificacion.status, 200);
+  assert.match(especificacion.headers.get('content-type'), /application\/json/);
+  assert.match((await especificacion.json()).openapi, /^3\.1/);
 });

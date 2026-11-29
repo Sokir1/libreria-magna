@@ -12,12 +12,9 @@ const UNA_HORA = 60 * 60 * 1000;
 
 const MENSAJES = {
   global: 'Demasiadas solicitudes desde esta dirección. Esperá unos minutos e intentá de nuevo.',
-  login:
-    'Demasiados intentos de inicio de sesión fallidos. Esperá 15 minutos antes de volver a intentar.',
-  register:
-    'Demasiados registros desde esta dirección. Esperá una hora antes de volver a intentar.',
-  books:
-    'Demasiadas operaciones sobre libros. Esperá unos minutos antes de volver a intentar.',
+  login: 'Demasiados intentos de inicio de sesión fallidos. Esperá 15 minutos antes de volver a intentar.',
+  register: 'Demasiados registros desde esta dirección. Esperá una hora antes de volver a intentar.',
+  books: 'Demasiadas operaciones sobre libros. Esperá unos minutos antes de volver a intentar.',
 };
 
 function crearLimitador({ ventanaMs, maximo, mensaje, metodos, skipSuccessfulRequests }) {
@@ -27,10 +24,8 @@ function crearLimitador({ ventanaMs, maximo, mensaje, metodos, skipSuccessfulReq
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests: Boolean(skipSuccessfulRequests),
-    skip: (req) =>
-      config.isTest || (metodos ? !metodos.includes(req.method.toUpperCase()) : false),
-    handler: (req, res) =>
-      res.status(429).json({ error: mensaje, requestId: req.id || null }),
+    skip: (req) => config.isTest || (metodos ? !metodos.includes(req.method.toUpperCase()) : false),
+    handler: (req, res) => res.status(429).json({ error: mensaje, requestId: req.id || null }),
   });
 }
 

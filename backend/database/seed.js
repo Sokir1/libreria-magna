@@ -54,8 +54,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'leido',
     rating: 5,
-    notes:
-      'La saga de los Buendía sigue siendo mi novela favorita; cada relectura encuentra algo nuevo.',
+    notes: 'La saga de los Buendía sigue siendo mi novela favorita; cada relectura encuentra algo nuevo.',
     createdDaysAgo: 720,
     updatedDaysAgo: 700,
   },
@@ -66,8 +65,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'leyendo',
     rating: 5,
-    notes:
-      'Voy por la segunda parte; el humor de Cervantes sorprende más de lo que recordaba.',
+    notes: 'Voy por la segunda parte; el humor de Cervantes sorprende más de lo que recordaba.',
     createdDaysAgo: 40,
     updatedDaysAgo: 2,
   },
@@ -89,8 +87,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'leido',
     rating: 5,
-    notes:
-      'Cuentos que exigen atención: Borges convierte la erudición en aventura.',
+    notes: 'Cuentos que exigen atención: Borges convierte la erudición en aventura.',
     createdDaysAgo: 900,
     updatedDaysAgo: 880,
   },
@@ -112,8 +109,7 @@ const DEMO_BOOKS = [
     genre: 'Misterio',
     status: 'leyendo',
     rating: 4,
-    notes:
-      'Eco construye un laberinto de ideas; lo leo despacio para no perder detalles.',
+    notes: 'Eco construye un laberinto de ideas; lo leo despacio para no perder detalles.',
     createdDaysAgo: 60,
     updatedDaysAgo: 3,
   },
@@ -124,8 +120,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'por_leer',
     rating: 0,
-    notes:
-      'Pendiente desde hace años; quiero leerlo sin la presión de las reseñas.',
+    notes: 'Pendiente desde hace años; quiero leerlo sin la presión de las reseñas.',
     createdDaysAgo: 15,
     updatedDaysAgo: 15,
   },
@@ -136,8 +131,7 @@ const DEMO_BOOKS = [
     genre: 'No ficción',
     status: 'leido',
     rating: 5,
-    notes:
-      'Anoté varias máximas para releer cuando la semana se pone cuesta arriba.',
+    notes: 'Anoté varias máximas para releer cuando la semana se pone cuesta arriba.',
     createdDaysAgo: 610,
     updatedDaysAgo: 600,
   },
@@ -148,8 +142,7 @@ const DEMO_BOOKS = [
     genre: 'Historia',
     status: 'leido',
     rating: 4,
-    notes:
-      'Un repaso ágil de la historia humana, ideal para conversar en el club de lectura.',
+    notes: 'Un repaso ágil de la historia humana, ideal para conversar en el club de lectura.',
     createdDaysAgo: 250,
     updatedDaysAgo: 240,
   },
@@ -171,8 +164,7 @@ const DEMO_BOOKS = [
     genre: 'Romance',
     status: 'leido',
     rating: 4,
-    notes:
-      'El retrato del amor que envejece me pareció luminoso y cruel a la vez.',
+    notes: 'El retrato del amor que envejece me pareció luminoso y cruel a la vez.',
     createdDaysAgo: 400,
     updatedDaysAgo: 380,
   },
@@ -183,8 +175,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'leido',
     rating: 5,
-    notes:
-      'Las mujeres de la familia Trueba sostienen la novela; me atrapó desde el inicio.',
+    notes: 'Las mujeres de la familia Trueba sostienen la novela; me atrapó desde el inicio.',
     createdDaysAgo: 650,
     updatedDaysAgo: 620,
   },
@@ -195,8 +186,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'por_leer',
     rating: 0,
-    notes:
-      'Me lo recomendaron tres personas distintas; lo dejo para las vacaciones.',
+    notes: 'Me lo recomendaron tres personas distintas; lo dejo para las vacaciones.',
     createdDaysAgo: 10,
     updatedDaysAgo: 10,
   },
@@ -207,8 +197,7 @@ const DEMO_BOOKS = [
     genre: 'Romance',
     status: 'leido',
     rating: 3,
-    notes:
-      'Recetas, amores y secretos familiares: una lectura cálida para el invierno.',
+    notes: 'Recetas, amores y secretos familiares: una lectura cálida para el invierno.',
     createdDaysAgo: 210,
     updatedDaysAgo: 200,
   },
@@ -219,8 +208,7 @@ const DEMO_BOOKS = [
     genre: 'Romance',
     status: 'leido',
     rating: 4,
-    notes:
-      'Austen disecciona el matrimonio con ironía y una precisión que no envejece.',
+    notes: 'Austen disecciona el matrimonio con ironía y una precisión que no envejece.',
     createdDaysAgo: 800,
     updatedDaysAgo: 780,
   },
@@ -231,8 +219,7 @@ const DEMO_BOOKS = [
     genre: 'Romance',
     status: 'leyendo',
     rating: 4,
-    notes:
-      'Voy por la mitad; Tolstói hace que cualquier domingo parezca una tragedia.',
+    notes: 'Voy por la mitad; Tolstói hace que cualquier domingo parezca una tragedia.',
     createdDaysAgo: 45,
     updatedDaysAgo: 1,
   },
@@ -254,8 +241,7 @@ const DEMO_BOOKS = [
     genre: 'Poesía',
     status: 'leido',
     rating: 4,
-    notes:
-      'Poemas que se leen en voz alta; algunos versos ya son parte de mi rutina.',
+    notes: 'Poemas que se leen en voz alta; algunos versos ya son parte de mi rutina.',
     createdDaysAgo: 950,
     updatedDaysAgo: 940,
   },
@@ -277,8 +263,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'por_leer',
     rating: 0,
-    notes:
-      'Vargas Llosa retrata un colegio que duele; lo tengo en la pila de pendientes.',
+    notes: 'Vargas Llosa retrata un colegio que duele; lo tengo en la pila de pendientes.',
     createdDaysAgo: 7,
     updatedDaysAgo: 7,
   },
@@ -300,8 +285,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'leido',
     rating: 4,
-    notes:
-      'El título ya lo dice todo y aun así sorprende cómo se arma la historia.',
+    notes: 'El título ya lo dice todo y aun así sorprende cómo se arma la historia.',
     createdDaysAgo: 370,
     updatedDaysAgo: 360,
   },
@@ -323,8 +307,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'leyendo',
     rating: 5,
-    notes:
-      'Dostoievski me tiene atrapado; el monólogo de Raskólnikov es brutal.',
+    notes: 'Dostoievski me tiene atrapado; el monólogo de Raskólnikov es brutal.',
     createdDaysAgo: 90,
     updatedDaysAgo: 4,
   },
@@ -335,8 +318,7 @@ const DEMO_BOOKS = [
     genre: 'Ficción',
     status: 'abandonado',
     rating: 3,
-    notes:
-      'Demasiados personajes para mi momento; quizá vuelva con una guía de lectura.',
+    notes: 'Demasiados personajes para mi momento; quizá vuelva con una guía de lectura.',
     createdDaysAgo: 700,
     updatedDaysAgo: 650,
   },
@@ -391,8 +373,7 @@ const DEMO_BOOKS = [
     genre: 'Ciencia ficción',
     status: 'por_leer',
     rating: 0,
-    notes:
-      'Ciencia ficción clásica pendiente; todo el mundo dice que es imprescindible.',
+    notes: 'Ciencia ficción clásica pendiente; todo el mundo dice que es imprescindible.',
     createdDaysAgo: 5,
     updatedDaysAgo: 5,
   },
@@ -422,9 +403,7 @@ function loadConfig() {
     throw new Error('Configurá SEED_ADMIN_EMAIL con un correo válido.');
   }
   if (adminPassword.length < MIN_PASSWORD_LENGTH) {
-    throw new Error(
-      `Configurá SEED_ADMIN_PASSWORD con al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
-    );
+    throw new Error(`Configurá SEED_ADMIN_PASSWORD con al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
   }
 
   const demoUsersEnabled = parseBoolean(process.env.SEED_DEMO_USERS, true);
@@ -432,23 +411,15 @@ function loadConfig() {
   if (demoUsersEnabled && process.env.SEED_DEMO_PASSWORD) {
     demoPassword = process.env.SEED_DEMO_PASSWORD;
     if (demoPassword.length < MIN_PASSWORD_LENGTH) {
-      throw new Error(
-        `SEED_DEMO_PASSWORD debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
-      );
+      throw new Error(`SEED_DEMO_PASSWORD debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
     }
   }
 
   return { adminEmail, adminPassword, demoUsersEnabled, demoPassword };
 }
 
-async function ensureUser(
-  client,
-  { name, email, password, role, createdAt },
-  rounds,
-) {
-  const existing = await client.query('SELECT id FROM users WHERE email = $1', [
-    email,
-  ]);
+async function ensureUser(client, { name, email, password, role, createdAt }, rounds) {
+  const existing = await client.query('SELECT id FROM users WHERE email = $1', [email]);
   if (existing.rowCount > 0) {
     return { id: existing.rows[0].id, created: false };
   }
@@ -459,16 +430,14 @@ async function ensureUser(
      VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (email) DO NOTHING
      RETURNING id`,
-    [name, email, hash, role, createdAt],
+    [name, email, hash, role, createdAt]
   );
 
   if (inserted.rowCount > 0) {
     return { id: inserted.rows[0].id, created: true };
   }
 
-  const raced = await client.query('SELECT id FROM users WHERE email = $1', [
-    email,
-  ]);
+  const raced = await client.query('SELECT id FROM users WHERE email = $1', [email]);
   if (raced.rowCount === 0) {
     throw new Error(`No se pudo crear ni encontrar el usuario ${email}.`);
   }
@@ -506,7 +475,7 @@ async function ensureBook(client, userId, book) {
       book.notes,
       daysAgo(book.createdDaysAgo),
       daysAgo(book.updatedDaysAgo),
-    ],
+    ]
   );
   return inserted.rowCount === 1;
 }
@@ -516,32 +485,22 @@ async function resetDemo(client) {
     `SELECT COUNT(*)::int AS total
      FROM books
      WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`,
-    [DEMO_EMAIL_PATTERN],
+    [DEMO_EMAIL_PATTERN]
   );
-  const deleted = await client.query(
-    'DELETE FROM users WHERE email LIKE $1 RETURNING id',
-    [DEMO_EMAIL_PATTERN],
-  );
+  const deleted = await client.query('DELETE FROM users WHERE email LIKE $1 RETURNING id', [
+    DEMO_EMAIL_PATTERN,
+  ]);
   return { users: deleted.rowCount, books: books.rows[0].total };
 }
 
-function printSummary({
-  config,
-  reset,
-  createdUsers,
-  existingUsers,
-  insertedBooks,
-  existingBooks,
-}) {
+function printSummary({ config, reset, createdUsers, existingUsers, insertedBooks, existingBooks }) {
   if (reset) {
-    console.log(
-      `Reset demo: ${reset.users} usuario(s) y ${reset.books} libro(s) eliminados.`,
-    );
+    console.log(`Reset demo: ${reset.users} usuario(s) y ${reset.books} libro(s) eliminados.`);
   }
 
   console.log('Semilla completada.');
   console.log(
-    `  Usuarios: ${createdUsers + existingUsers} (creados: ${createdUsers}, ya existentes: ${existingUsers})`,
+    `  Usuarios: ${createdUsers + existingUsers} (creados: ${createdUsers}, ya existentes: ${existingUsers})`
   );
   console.log(`    admin   ${config.adminEmail}`);
   if (config.demoUsersEnabled) {
@@ -549,12 +508,10 @@ function printSummary({
       console.log(`    ${user.key.padEnd(7)} ${user.email}`);
     }
   } else {
-    console.log(
-      '  Modo demo desactivado (SEED_DEMO_USERS=false): solo se creó el administrador.',
-    );
+    console.log('  Modo demo desactivado (SEED_DEMO_USERS=false): solo se creó el administrador.');
   }
   console.log(
-    `  Libros: ${insertedBooks + existingBooks} (nuevos: ${insertedBooks}, ya existentes: ${existingBooks})`,
+    `  Libros: ${insertedBooks + existingBooks} (nuevos: ${insertedBooks}, ya existentes: ${existingBooks})`
   );
 }
 
@@ -565,13 +522,9 @@ async function main() {
     return;
   }
 
-  const unknown = args.filter(
-    (arg) => !['--reset-demo', '--help', '-h'].includes(arg),
-  );
+  const unknown = args.filter((arg) => !['--reset-demo', '--help', '-h'].includes(arg));
   if (unknown.length > 0) {
-    throw new Error(
-      `Argumento no reconocido: ${unknown.join(', ')}.\n${USAGE}`,
-    );
+    throw new Error(`Argumento no reconocido: ${unknown.join(', ')}.\n${USAGE}`);
   }
 
   const config = loadConfig();
@@ -598,7 +551,7 @@ async function main() {
         role: 'admin',
         createdAt: daysAgo(1500),
       },
-      ADMIN_SALT_ROUNDS,
+      ADMIN_SALT_ROUNDS
     );
     const userIds = { admin: admin.id };
     if (admin.created) createdUsers += 1;
@@ -615,7 +568,7 @@ async function main() {
             role: user.role,
             createdAt: daysAgo(user.createdAtDaysAgo),
           },
-          DEMO_SALT_ROUNDS,
+          DEMO_SALT_ROUNDS
         );
         userIds[user.key] = ensured.id;
         if (ensured.created) createdUsers += 1;

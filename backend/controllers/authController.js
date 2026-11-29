@@ -4,15 +4,57 @@
 // La entrada ya llega validada y normalizada por middleware/validate.
 // ============================================================
 const authService = require('../services/authService');
+const auditService = require('../services/auditService');
 const { config } = require('../config/env');
-const {
-  responderError,
-  esViolacionDeUnicidad,
-  esDatoDemasiadoLargo,
-} = require('./helpers');
+const { responderError, esViolacionDeUnicidad, esDatoDemasiadoLargo } = require('./helpers');
+
+const { ACCIONES } = auditService;
+
+// Nunca sobreviven a la regeneración: son el estado autenticado que un
+// atacante podría fijar antes del login. `cookie` lo reconstruye
+// express-session con el nuevo id.
+const CLAVES_DE_SESION_NO_CONSERVADAS = new Set(['user', 'passport', 'cookie']);
 
 function usuarioDeSesion(user) {
   return { id: user.id, name: user.name, email: user.email, role: user.role };
+}
+
+/**
+ * Regenera el id de sesión y conserva únicamente el estado no autenticado.
+ *
+ * Se ejecuta antes de asociar `req.session.user` en login, registro y
+ * callback de Google: así un id de sesión fijado por un atacante deja de
+ * ser válido en cuanto la víctima se autentica.
+ *
+ * @param {import('express').Request} req
+ * @returns {Promise<import('express-session').Session>}
+ */
+function regenerateSession(req) {
+  return new Promise((resolve, reject) => {
+    if (!req.session || typeof req.session.regenerate !== 'function') {
+      reject(new Error('La sesión no está disponible para regenerar'));
+      return;
+    }
+
+    const estadoNoAutenticado = {};
+    for (const clave of Object.keys(req.session)) {
+      if (!CLAVES_DE_SESION_NO_CONSERVADAS.has(clave)) {
+        estadoNoAutenticado[clave] = req.session[clave];
+      }
+    }
+
+    req.session.regenerate((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+
+      for (const [clave, valor] of Object.entries(estadoNoAutenticado)) {
+        req.session[clave] = valor;
+      }
+      resolve(req.session);
+    });
+  });
 }
 
 // POST /api/auth/register
@@ -39,7 +81,18 @@ async function register(req, res) {
     throw error;
   }
 
+  await regenerateSession(req);
   req.session.user = usuarioDeSesion(user);
+
+  await auditService.registrar({
+    accion: ACCIONES.AUTH_REGISTER,
+    actorUserId: user.id,
+    targetType: 'user',
+    targetId: user.id,
+    metadata: { email: user.email },
+    req,
+  });
+
   return res.status(201).json({
     message: 'Usuario registrado exitosamente',
     user: req.session.user,
@@ -49,14 +102,34 @@ async function register(req, res) {
 // POST /api/auth/login
 async function login(req, res) {
   const { email, password } = req.body;
-  const user = await authService.findUserByEmail(email.toLowerCase());
+  const correo = email.toLowerCase();
+  const user = await authService.findUserByEmail(correo);
 
   // Mismo mensaje para correo inexistente y contraseña incorrecta.
   if (!user || !(await authService.validatePassword(password, user.password))) {
+    await auditService.registrar({
+      accion: ACCIONES.AUTH_LOGIN_FAILED,
+      actorUserId: null,
+      targetType: user ? 'user' : null,
+      targetId: user ? user.id : null,
+      metadata: { email: correo },
+      req,
+    });
     return responderError(req, res, 401, 'Correo o contraseña incorrectos');
   }
 
+  await regenerateSession(req);
   req.session.user = usuarioDeSesion(user);
+
+  await auditService.registrar({
+    accion: ACCIONES.AUTH_LOGIN,
+    actorUserId: user.id,
+    targetType: 'user',
+    targetId: user.id,
+    metadata: { email: user.email, metodo: 'password' },
+    req,
+  });
+
   return res.json({ message: 'Sesión iniciada', user: req.session.user });
 }
 
@@ -73,6 +146,25 @@ function logout(req, res) {
 function me(req, res) {
   if (!req.session.user) return responderError(req, res, 401, 'No hay sesión activa');
   return res.json({ user: req.session.user });
+}
+
+// GET /api/auth/google/callback (después de passport.authenticate)
+async function googleCallback(req, res) {
+  if (!req.user) return res.redirect('/login.html?error=google');
+
+  await regenerateSession(req);
+  req.session.user = usuarioDeSesion(req.user);
+
+  await auditService.registrar({
+    accion: ACCIONES.AUTH_LOGIN,
+    actorUserId: req.user.id,
+    targetType: 'user',
+    targetId: req.user.id,
+    metadata: { email: req.user.email, metodo: 'google' },
+    req,
+  });
+
+  return res.redirect('/dashboard.html');
 }
 
 // PUT /api/auth/profile
@@ -92,4 +184,12 @@ async function updateProfile(req, res) {
   return res.json({ message: 'Perfil actualizado', user });
 }
 
-module.exports = { register, login, logout, me, updateProfile };
+module.exports = {
+  register,
+  login,
+  logout,
+  me,
+  googleCallback,
+  updateProfile,
+  regenerateSession,
+};

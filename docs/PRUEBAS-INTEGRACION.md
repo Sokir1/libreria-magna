@@ -1,8 +1,9 @@
 # Pruebas de integración HTTP
 
 Suite end-to-end que ejercita la API real sobre HTTP con PostgreSQL real:
-autenticación y sesión, CRUD de libros con permisos por propietario, CSRF,
-cabeceras de seguridad, límites de intentos y rutas de administración.
+autenticación y sesión (incluida la regeneración del id), CRUD de libros con
+permisos por propietario, CSRF, cabeceras de seguridad, límites de intentos,
+rutas de administración, revalidación de rol y auditoría.
 
 Las pruebas viven en `backend/test/integration/` y comparten utilidades en
 `backend/test/support/`. No modifican controladores, servicios ni el esquema.
@@ -44,8 +45,8 @@ cd backend && npm run test:integration
 docker rm -f lib-it
 ```
 
-> **Atención:** la suite hace `TRUNCATE` de `books` y `users` entre tests. No
-> apuntes `TEST_DATABASE_URL` a una base con datos que quieras conservar.
+> **Atención:** la suite hace `TRUNCATE` de `audit_logs`, `books` y `users` entre
+> tests. No apuntes `TEST_DATABASE_URL` a una base con datos que quieras conservar.
 
 ### Si `TEST_DATABASE_URL` no está definida
 
@@ -54,10 +55,10 @@ Cada test se marca como omitido con el mensaje
 `npm test` sigue en verde y el runner informa `skipped` en lugar de `fail`:
 
 ```text
-ℹ tests 129
-ℹ pass 103
+ℹ tests 150
+ℹ pass 119
 ℹ fail 0
-ℹ skipped 26
+ℹ skipped 31
 ```
 
 ## Variables de entorno
@@ -76,7 +77,8 @@ Cada test se marca como omitido con el mensaje
 | `test/integration/auth.test.js`     |      9 | Registro 201 con sesión, duplicado 409, contraseña débil 400 con `detalles`, login correcto/incorrecto, `/me` con y sin sesión, logout, perfil inválido y válido.                                                                                  |
 | `test/integration/books.test.js`    |     12 | Creación ignorando `user_id` del body, actualización parcial propia, paginación `{ data, meta }`, búsqueda `q`, filtro `status`, aislamiento entre dos usuarios, 404 (no 403) para libros ajenos, borrado propio, stats y `sort` inválido sin 500. |
 | `test/integration/security.test.js` |      5 | Cabeceras de helmet, rutas de admin (401/403/200), `POST` sin y con token CSRF con la configuración real, y 429 en el sexto login fallido.                                                                                                         |
-| **Total**                           | **26** |                                                                                                                                                                                                                                                    |
+| `test/integration/sessionSecurity.test.js` | 5 | Regeneración del id al login, degradación de rol inmediata, destrucción de sesión al eliminar la cuenta, límites 120/254 de `users` y eventos de `audit_logs`.                                                                                    |
+| **Total**                           | **31** |                                                                                                                                                                                                                                                    |
 
 ### `test/support/db.js`
 
@@ -90,9 +92,9 @@ Cada test se marca como omitido con el mensaje
   los archivos de test en paralelo; sin este cerrojo, un `TRUNCATE` de una
   suite podría vaciar la base mientras otra prueba corre.
 - `limpiar()` ejecuta
-  `TRUNCATE TABLE books, users RESTART IDENTITY CASCADE` y también `session`
-  cuando existe (la crea `connect-pg-simple` en las pruebas de configuración
-  real).
+  `TRUNCATE TABLE audit_logs, books, users RESTART IDENTITY CASCADE` y también
+  `session` cuando existe (la crea `connect-pg-simple` en las pruebas de
+  configuración real).
 - `crearUsuario({ email, password, role, name })` inserta por SQL con
   `bcrypt.hash` para preparar escenarios sin depender del registro HTTP.
 - `emailUnico(prefijo)` genera correos irrepetibles por test.

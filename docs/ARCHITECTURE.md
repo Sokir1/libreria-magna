@@ -34,8 +34,10 @@ flowchart LR
 - **Google OAuth**: proveedor de identidad opcional. Si faltan las credenciales,
   el acceso local sigue funcionando y el flujo de Google responde `503`.
 - **Sin CDNs**: las páginas, las fuentes, los estilos y los scripts se sirven desde
-  el mismo origen. La CSP todavía declara orígenes de CDN heredados como deuda
-  (ver sección 8), pero el frontend actual no los usa.
+  el mismo origen. La CSP es estricta (`'self'` para scripts, estilos y fuentes;
+  `'self' data:` para imágenes): no declara ningún origen externo. Swagger UI
+  recibe una política propia en `/api/docs` porque su HTML de arranque usa
+  scripts y estilos en línea.
 
 ## 2. Vista de contenedores
 
@@ -96,7 +98,9 @@ producción el proceso se niega a arrancar sin base configurada.
    `cookie-parser`.
 3. `pino-http`: asigna `req.log`, `req.id` y la cabecera `X-Request-Id`.
 4. Documentación de la API (`/api/docs`, `/api/docs.json`) antes del límite
-   global, para que abrir Swagger no consuma cupo.
+   global, para que abrir Swagger no consuma cupo. Estas rutas reemplazan la CSP
+   por una que permite `'unsafe-inline'` en scripts y estilos, necesario para el
+   arranque de Swagger UI; el resto de la aplicación mantiene la política estricta.
 5. Límite global de 300 peticiones cada 15 minutos por IP.
 6. `express.json` y `express.urlencoded` con límite de 100 KB.
 7. `express-session` (cookie `lm.sid`) y Passport.
@@ -119,6 +123,7 @@ sequenceDiagram
     participant R as authRoutes
     participant C as authController
     participant V as authService
+    participant A as auditService
     participant P as pg Pool
     participant DB as PostgreSQL
 
@@ -142,16 +147,25 @@ sequenceDiagram
         C->>V: validatePassword(password, user.password)
         V->>V: bcrypt.compare
         V-->>C: true
+        C->>S: req.session.regenerate()
+        S-->>C: sesión nueva con id distinto
         C->>S: req.session.user = {id, name, email, role}
+        C->>A: registrar(AUTH_LOGIN)
+        A->>P: INSERT INTO audit_logs
         C-->>N: 200 {"message":"Sesión iniciada","user"}
-        S-->>N: Set-Cookie lm.sid
+        S-->>N: Set-Cookie lm.sid nueva
     end
 ```
 
 El controlador no toca SQL: `findUserByEmail` devuelve también el hash, que se
 compara con `bcrypt.compare` y nunca se incluye en la respuesta. La sesión
 personalizada vive en `req.session.user`; la de Passport (`req.session.passport`)
-existe en paralelo para el flujo de Google.
+existe en paralelo para el flujo de Google. Antes de asociar el usuario, login,
+registro y callback de Google llaman a `regenerateSession(req)`: el id anónimo
+deja de valer y un atacante no puede fijar la sesión de la víctima. El estado no
+autenticado que pudiera existir se copia a la sesión nueva; `user`, `passport` y
+`cookie` se descartan. Tanto el login correcto como el fallido dejan un evento
+en `audit_logs` (`AUTH_LOGIN` / `AUTH_LOGIN_FAILED`).
 
 ### 3.3 `GET /api/books`
 
@@ -193,19 +207,20 @@ recursos ajenos.
 
 ## 4. Modelo de datos
 
-El esquema vive en `backend/database/database.sql` y la migración incremental en
-`backend/database/migrations/001_indices_y_restricciones.sql`. No hay sistema de
-migraciones con versionado: ambas se aplican con `psql`, y la migración es
-idempotente.
+El esquema vive en `backend/database/database.sql` y las migraciones
+incrementales en `backend/database/migrations/` (`001_indices_y_restricciones.sql`
+y `002_alinear_usuarios_y_auditoria.sql`). No hay sistema de migraciones con
+versionado: se aplican con `psql` en orden, y cada archivo es idempotente.
 
 ```mermaid
 erDiagram
     users ||--o{ books : "posee"
+    users ||--o{ audit_logs : "actor (opcional)"
 
     users {
         integer id PK "SERIAL"
-        varchar(100) name "NOT NULL"
-        varchar(150) email UK "NOT NULL, único"
+        varchar(120) name "NOT NULL"
+        varchar(254) email UK "NOT NULL, único"
         varchar(255) password "NOT NULL, hash bcrypt"
         varchar(20) role "CHECK user, admin o visitante; default user"
         varchar(500) avatar_url "NOT NULL, default cadena vacía"
@@ -225,14 +240,28 @@ erDiagram
         timestamp created_at "NOT NULL, default CURRENT_TIMESTAMP"
         timestamp updated_at "NOT NULL, default CURRENT_TIMESTAMP"
     }
+
+    audit_logs {
+        bigint id PK "BIGSERIAL"
+        integer actor_user_id FK "users.id, ON DELETE SET NULL"
+        varchar(64) action "AUTH_LOGIN, AUTH_LOGIN_FAILED, ..."
+        varchar(40) target_type "user"
+        integer target_id "users.id"
+        jsonb metadata "contexto del evento"
+        varchar(45) ip_address "IPv4 o IPv6"
+        timestamp created_at "NOT NULL, default CURRENT_TIMESTAMP"
+    }
 ```
 
 Restricciones e índices relevantes:
 
 | Objeto | Definición | Efecto |
 | --- | --- | --- |
-| `users.email` | `VARCHAR(150) UNIQUE NOT NULL` + `users_email_lowercase_check` | Impide duplicados y exige minúsculas. |
+| `users.name` | `VARCHAR(120) NOT NULL` | Coincide con el máximo de zod: un nombre válido para la API nunca falla por longitud. |
+| `users.email` | `VARCHAR(254) UNIQUE NOT NULL` + `users_email_lowercase_check` | Coincide con zod, impide duplicados y exige minúsculas. |
 | `users.role` | `CHECK (role IN ('user','admin','visitante'))` | Solo tres roles válidos; por defecto `user`. |
+| `audit_logs.actor_user_id` | `REFERENCES users(id) ON DELETE SET NULL` | El evento sobrevive a la baja del actor. |
+| `audit_logs.action` | `VARCHAR(64) NOT NULL` | Acciones de autenticación y administración de usuarios. |
 | `books.user_id` | `REFERENCES users(id) ON DELETE CASCADE` | Al eliminar un usuario se eliminan sus libros. |
 | `books.status` | `CHECK` con los cuatro estados | Por defecto `por_leer`. |
 | `books.rating` | `CHECK (rating BETWEEN 0 AND 5)` | Entero de 0 a 5; `0` significa «sin calificar». |
@@ -245,10 +274,12 @@ Restricciones e índices relevantes:
 
 `updated_at` solo cambia cuando lo actualiza explícitamente `bookService.updateBook`;
 no hay trigger. Las operaciones de escritura actuales tocan una sola tabla y son
-atómicas; si en el futuro se agrega auditoría o una operación multi-tabla, debe
-abrirse una transacción explícita. `backend/database/seed_admin.sql` es un residuo
-de la versión académica y no forma parte de `npm run seed`; el seed soportado es
-`backend/database/seed.js` (idempotente y con credenciales desde `.env`).
+atómicas. La auditoría es un efecto secundario *best effort*: `auditService`
+inserta el evento después de la operación de negocio y, si la tabla no está
+disponible, deja un aviso en el log sin romper la respuesta. Una consistencia
+estricta entre negocio y auditoría requeriría una transacción explícita. El seed
+soportado es `backend/database/seed.js` (idempotente y con credenciales desde
+`.env`); el antiguo `seed_admin.sql` se eliminó por no formar parte del flujo.
 
 Decisiones de la capa de datos:
 
@@ -304,7 +335,8 @@ para listar todos los libros sin paginar, una excepción legada del panel.
 | Cookie y secreto | `lm.sid`, firmada con `SESSION_SECRET` obligatorio de 32+ caracteres | `backend/config/env.js`, `backend/lib/sessionStore.js` |
 | Vigencia y atributos | `SESSION_TTL_HORAS` (24 por defecto), `httpOnly`, `sameSite: 'lax'`, `secure` en producción | `backend/lib/sessionStore.js` |
 | Almacenamiento | PostgreSQL con `connect-pg-simple`; `MemoryStore` solo como respaldo local avisado | `backend/lib/sessionStore.js` |
-| Contenido | `req.session.user = { id, name, email, role }` | `backend/controllers/authController.js` |
+| Contenido | `req.session.user = { id, name, email, role }`, refrescado desde PostgreSQL en cada petición protegida | `backend/controllers/authController.js`, `backend/middleware/auth.js` |
+| Regeneración | `regenerateSession(req)` antes de asociar el usuario en login, registro y callback de Google; conserva solo estado no autenticado | `backend/controllers/authController.js` |
 | Logout | `req.session.destroy()` y `clearCookie('lm.sid')` | `backend/controllers/authController.js` |
 
 ### 6.2 CSRF
@@ -335,18 +367,25 @@ a Google con `scope: ['profile','email']` y `prompt: 'select_account'`. El callb
 busca el usuario por email y, si no existe, lo crea con rol `user` y
 `GOOGLE_AUTH_NO_PASSWORD` como contraseña centinela. `serializeUser` guarda
 `user.id` y `deserializeUser` recarga `id, name, email, role, avatar_url` desde
-PostgreSQL; el callback copia el usuario a `req.session.user` y redirige a
-`/dashboard.html`.
+PostgreSQL; el callback regenera la sesión, copia el usuario a `req.session.user`,
+registra `AUTH_LOGIN` y redirige a `/dashboard.html`.
 
 ### 6.4 Qué protege cada capa
 
 | Ruta | Middleware | Comprobación adicional |
 | --- | --- | --- |
 | `/api/health`, `/api/auth/register`, `login`, `logout` | Ninguno | Validación zod en el router; `health` no consulta la base. |
-| `/api/auth/me`, `/api/auth/profile` | Ninguno | El controlador responde `401` sin `req.session.user`. |
-| `/api/auth/google*` | Ninguno | Estado de configuración y flujo OAuth. |
-| `/api/books/*` | `requireAuth` | Propiedad en SQL para leer, editar y borrar; listado, búsqueda y estadísticas filtran por la sesión. |
-| `/api/users/*` | `requireAdmin` | El administrador no puede eliminarse a sí mismo. |
+| `/api/auth/me` | Ninguno | El controlador responde `401` sin `req.session.user`. |
+| `/api/auth/profile` | `requireAuth` | El controlador actualiza solo `name` y `avatar_url` del usuario de la sesión. |
+| `/api/auth/google*` | Ninguno | Estado de configuración y flujo OAuth; el callback regenera la sesión. |
+| `/api/books/*` | `requireAuth` | La sesión se revalida contra PostgreSQL; propiedad en SQL para leer, editar y borrar. |
+| `/api/users/*` | `requireAdmin` | El rol actual se lee de PostgreSQL; el administrador no puede eliminarse a sí mismo. |
+
+`requireAuth` y `requireAdmin` no confían en `req.session.user` para siempre: en
+cada petición buscan al usuario por id y refrescan nombre, correo y rol. Si la
+cuenta ya no existe, destruyen la sesión y responden `401`; si existe pero perdió
+el rol `admin`, responden `403` y dejan la sesión con el rol real. Esto hace que
+una baja o una degradación de rol rijan de inmediato, sin esperar un nuevo login.
 
 ## 7. Frontend
 
@@ -379,28 +418,25 @@ problema.
 
 | Deuda | Dónde | Impacto |
 | --- | --- | --- |
-| Columnas de usuario más angostas que la API | `backend/database/database.sql` | `users.name` es `VARCHAR(100)` y la API acepta 120; `users.email` es `VARCHAR(150)` y la API acepta 254. Un valor válido para zod pero más largo falla con SQLSTATE `22001` (400), no se guarda. |
-| Sesión no regenerada al autenticar | `backend/controllers/authController.js` | El id de sesión se mantiene entre el estado anónimo y el autenticado; conviene `req.session.regenerate()` en login, registro y callback de Google. |
-| Rol y nombre obsoletos en la sesión | `backend/middleware/auth.js` | `requireAdmin` lee `req.session.user.role`; un cambio de rol no rige hasta que la persona vuelve a iniciar sesión. |
 | Enlace de cuentas Google por email | `backend/config/passport.js` | Si ya existe una cuenta local con el mismo email, el primer inicio con Google se vincula sin verificación adicional; además se guarda una contraseña centinela no utilizable. |
-| CSP con orígenes de CDN heredados | `backend/middleware/security.js` | El frontend ya no carga CDNs, pero la CSP todavía los permite. Retirarlos permitiría una política más estricta. |
 | `?all=true` sin paginar | `backend/controllers/bookController.js` | Excepción legada para el panel de administración; con catálogos grandes conviene migrar a `meta.total` y paginar. |
 | Sin recuperación de contraseña ni envío de correos | `backend/` | No hay flujo de «olvidé mi contraseña»; una cuenta solo se recupera con acceso al correo o intervención manual en la base. |
-| Sin subida de archivos | `backend/`, `frontend/` | Las portadas aceptan URL externa; no hay almacenamiento propio de imágenes. |
+| Sin subida de archivos | `backend/`, `frontend/` | Las portadas aceptan URL externa; no hay almacenamiento propio de imágenes. La CSP estricta solo permite imágenes del mismo origen o `data:`, así que una portada externa muestra el marcador local. |
 | Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |
-| Script SQL heredado | `backend/database/seed_admin.sql` | Inserta libros para `user_id = 1` sin crear el usuario; no se usa. |
-| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 26 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 31 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+
+Los problemas de sesión, rol, columnas y CSP de la revisión anterior están
+resueltos: la sesión se regenera al autenticar, el middleware revalida al usuario
+en PostgreSQL, `users.name`/`users.email` admiten 120/254 caracteres y la CSP no
+declara CDNs. La auditoría de eventos vive en `audit_logs`.
 
 Hoja de ruta, en orden de riesgo:
 
-1. Regenerar la sesión al autenticar y refrescar el rol desde la base (o invalidar
-   sesiones al cambiar roles).
-2. Alinear las columnas `users.name` y `users.email` con los límites de zod.
-3. Retirar los orígenes de CDN de la CSP y verificar el flujo de Google con
-   credenciales reales.
-4. Evaluar paginación para el listado global del administrador y un almacén
+1. Verificar el flujo de Google con credenciales reales y decidir si el enlace de
+   cuentas por email necesita una confirmación adicional.
+2. Evaluar paginación para el listado global del administrador y un almacén
    compartido de límites si se despliega en más de una instancia.
-5. Agregar recuperación de contraseña y subida de portadas si el producto lo
+3. Agregar recuperación de contraseña y subida de portadas si el producto lo
    necesita.
 
 ## 9. Decisiones de arquitectura
@@ -420,7 +456,7 @@ nota de vigencia; el estado actual está en este documento y en
 
 ## 10. Pruebas, documentación y despliegue
 
-- **Pruebas**: `node:test` con 129 casos (103 se ejecutan sin base y 26 de
+- **Pruebas**: `node:test` con 150 casos (119 se ejecutan sin base y 31 de
   integración con PostgreSQL real). La estrategia y la cobertura están en
   [PRUEBAS.md](PRUEBAS.md) y [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
 - **Calidad**: ESLint 9 con flat config y Prettier; el CI ejecuta lint, la matriz

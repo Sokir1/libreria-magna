@@ -12,17 +12,17 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | HTTP | `backend/test/http.test.js` | No | Arranque de Express, estáticos, rutas privadas, validación temprana y CORS. |
 | Integración | `backend/test/integration/` | PostgreSQL 16 real | Sesión, CSRF, límites, permisos, CRUD y restricciones del motor. |
 
-`npm test` ejecuta las tres capas. Si `TEST_DATABASE_URL` no está definida, las 26
+`npm test` ejecuta las tres capas. Si `TEST_DATABASE_URL` no está definida, las 31
 pruebas de integración se omiten y el resultado sigue en verde:
 
 ```text
-ℹ tests 129
-ℹ pass 103
+ℹ tests 150
+ℹ pass 119
 ℹ fail 0
-ℹ skipped 26
+ℹ skipped 31
 ```
 
-Los 103 casos que pasan son 100 pruebas reales (95 unitarias + 5 HTTP) y 3
+Los 119 casos que pasan son 116 pruebas reales (109 unitarias + 7 HTTP) y 3
 archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
 `test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
 no declaren casos propios.
@@ -39,9 +39,11 @@ manejador de errores en producción arrancan procesos hijos aislados.
 | `test/unit/schemas.test.js` | 41 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, ids y mensajes en español. |
 | `test/unit/bookService.test.js` | 20 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` en una sola consulta y propagación de errores del pool. |
 | `test/unit/authService.test.js` | 12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
-| `test/unit/middleware.test.js` | 16 | `requireAuth`/`requireAdmin` (401/403/next), `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
+| `test/unit/authController.test.js` | 7 | `regenerateSession` conserva solo estado no autenticado, login y registro regeneran antes de fijar el usuario, callback de Google, login fallido sin regenerar y acciones `AUTH_LOGIN`/`AUTH_LOGIN_FAILED`/`AUTH_REGISTER` en `audit_logs`. |
+| `test/unit/auditService.test.js` | 5 | Inserción parametrizada, IP desde `req` o socket, valores opcionales, recorte a 45 caracteres y tolerancia a fallos del almacén. |
+| `test/unit/middleware.test.js` | 18 | `requireAuth`/`requireAdmin` (401/403/next), revalidación de usuario y rol en PostgreSQL, baja con destrucción de sesión, errores del pool, `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
 | `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
-| `test/http.test.js` | 5 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base y ausencia de CORS para orígenes arbitrarios. |
+| `test/http.test.js` | 7 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base, ausencia de CORS, CSP estricta sin CDN y Swagger UI con su política propia. |
 | `test/helpers/fakePool.js` | — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`. |
 
 ## 3. Cómo ejecutar
@@ -105,15 +107,16 @@ pool.reset(); // limpia llamadas, cola y handler
 Comando y salida tomados de `npm run test:coverage` (c8, Node 24):
 
 ```text
-services/   líneas 100.00 %   ramas 98.66 %   funciones 100.00 %
+services/   líneas 100.00 %   ramas 97.95 %   funciones 100.00 %
 schemas/    líneas  99.41 %   ramas 91.66 %   funciones 100.00 %
-middleware/ líneas  91.00 %   ramas 92.50 %   funciones  70.00 %
-global      líneas  81.85 %   ramas 86.03 %   funciones  63.63 %
+middleware/ líneas  91.18 %   ramas 90.00 %   funciones  73.91 %
+global      líneas  84.48 %   ramas 86.59 %   funciones  70.52 %
 ```
 
 | Directorio / archivo | % Líneas | % Ramas | % Funciones |
 | --- | ---: | ---: | ---: |
-| `services/` | 100.00 | 98.66 | 100.00 |
+| `services/` | 100.00 | 97.95 | 100.00 |
+| `services/auditService.js` | 100.00 | 95.45 | 100.00 |
 | `services/authService.js` | 100.00 | 100.00 | 100.00 |
 | `services/bookService.js` | 100.00 | 100.00 | 100.00 |
 | `services/sql.js` | 100.00 | 83.33 | 100.00 |
@@ -123,8 +126,8 @@ global      líneas  81.85 %   ramas 86.03 %   funciones  63.63 %
 | `schemas/comunes.js` | 98.16 | 90.90 | 100.00 |
 | `schemas/index.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/users.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/` | 91.00 | 92.50 | 70.00 |
-| `middleware/auth.js` | 100.00 | 100.00 | 100.00 |
+| `middleware/` | 91.18 | 90.00 | 73.91 |
+| `middleware/auth.js` | 94.50 | 88.88 | 100.00 |
 | `middleware/validate.js` | 100.00 | 95.65 | 100.00 |
 | `middleware/security.js` | 100.00 | 100.00 | 100.00 |
 | `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
@@ -132,7 +135,7 @@ global      líneas  81.85 %   ramas 86.03 %   funciones  63.63 %
 | `middleware/notFound.js` | 53.84 | 100.00 | 0.00 |
 
 El objetivo de **≥ 70 % de líneas** en `services/`, `schemas/` y `middleware/` se
-cumple: 100 %, 99.41 % y 91 % respectivamente. `csrf.js` y `notFound.js` tienen
+cumple: 100 %, 99.41 % y 91.18 % respectivamente. `csrf.js` y `notFound.js` tienen
 cobertura de líneas baja porque su comportamiento depende de una petición HTTP
 real (cookies, cabecera CSRF, 404 de Express); se ejercitan en la suite de
 integración. `npm run test:coverage` no define umbral bloqueante: c8 informa y no
@@ -141,11 +144,13 @@ falla por cobertura.
 ## 6. Qué cubre la suite de integración
 
 La suite de [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md) levanta PostgreSQL
-real y cubre 26 casos: registro, login, sesión, logout, perfil, CRUD de libros,
+real y cubre 31 casos: registro, login, sesión, logout, perfil, CRUD de libros,
 paginación, búsqueda, aislamiento entre usuarios, 404 para recursos ajenos,
-estadísticas, cabeceras de helmet, CSRF real en un proceso hijo, límites de login
-y rutas de administración. El CI la ejecuta contra un servicio `postgres:16` en
-cada PR y en cada push a `main`.
+estadísticas, cabeceras de helmet, CSRF real en un proceso hijo, límites de login,
+rutas de administración, regeneración del id de sesión, degradación de rol
+inmediata, destrucción de sesión al eliminar la cuenta, límites de columnas de
+usuario y eventos de `audit_logs`. El CI la ejecuta contra un servicio
+`postgres:16` en cada PR y en cada push a `main`.
 
 Quedan fuera de la automatización:
 

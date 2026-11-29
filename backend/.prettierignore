@@ -2,3 +2,8 @@ node_modules
 coverage
 package-lock.json
 frontend/assets
+
+# Archivos reservados por una tarea paralela: no se tocan desde esta rama.
+# Se incorporan al formateo cuando esa rama se integre.
+controllers/bookController.js
+services/bookService.js

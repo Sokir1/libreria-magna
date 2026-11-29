@@ -173,7 +173,7 @@ async function prepararSuite() {
 async function limpiar() {
   if (!disponible) return;
 
-  await consulta('TRUNCATE TABLE books, users RESTART IDENTITY CASCADE');
+  await consulta('TRUNCATE TABLE audit_logs, books, users RESTART IDENTITY CASCADE');
 
   // connect-pg-simple crea `session` cuando la app corre con la config
   // real (security.test.js). Limpiarla evita arrastrar sesiones viejas.

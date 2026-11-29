@@ -27,12 +27,7 @@ const {
   cookieParserMiddleware,
   bodyParsers,
 } = require('./middleware/security');
-const {
-  globalLimiter,
-  loginLimiter,
-  registerLimiter,
-  writeLimiter,
-} = require('./middleware/rateLimit');
+const { globalLimiter, loginLimiter, registerLimiter, writeLimiter } = require('./middleware/rateLimit');
 const { emitirTokenCsrf, csrfProtection } = require('./middleware/csrf');
 const { notFound } = require('./middleware/notFound');
 
@@ -84,10 +79,7 @@ const opcionesEstaticos = {
 
 app.use('/css', express.static(path.join(frontendDir, 'css'), opcionesEstaticos));
 app.use('/js', express.static(path.join(frontendDir, 'js'), opcionesEstaticos));
-app.use(
-  '/assets',
-  express.static(path.join(frontendDir, 'assets'), opcionesEstaticos),
-);
+app.use('/assets', express.static(path.join(frontendDir, 'assets'), opcionesEstaticos));
 
 // ---------- 8. Rutas de la API ----------
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
@@ -159,10 +151,7 @@ app.use((err, req, res, next) => {
     log.error({ ...contexto, err }, 'Error interno procesando la solicitud');
   } else {
     // En los 4xx el stack no aporta: alcanza con el mensaje y el código.
-    log.warn(
-      { ...contexto, mensaje: err.message, codigo: err.code },
-      'Solicitud rechazada',
-    );
+    log.warn({ ...contexto, mensaje: err.message, codigo: err.code }, 'Solicitud rechazada');
   }
 
   res.status(estado).json({

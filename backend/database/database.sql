@@ -8,8 +8,9 @@
 --
 -- Este archivo es idempotente: puede ejecutarse dos veces sobre la
 -- misma base sin errores. Para bases creadas con una versión anterior
--- del esquema, aplicá después:
+-- del esquema, aplicá después, en orden:
 --   database/migrations/001_indices_y_restricciones.sql
+--   database/migrations/002_alinear_usuarios_y_auditoria.sql
 --
 -- El nombre interno de la base (`libreria_pablito`) se conserva por
 -- compatibilidad con la versión académica del proyecto.
@@ -32,8 +33,11 @@ $$;
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
-  email VARCHAR(150) NOT NULL UNIQUE,
+  -- Los anchos coinciden con schemas/auth.js: 120 para el nombre y
+  -- 254 (RFC 5321) para el correo. Así un valor válido para zod nunca
+  -- falla con SQLSTATE 22001.
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(254) NOT NULL UNIQUE,
   password VARCHAR(255) NOT NULL,
   role VARCHAR(20) NOT NULL DEFAULT 'user',
   avatar_url VARCHAR(500) NOT NULL DEFAULT '',
@@ -49,9 +53,9 @@ COMMENT ON TABLE users IS
 COMMENT ON COLUMN users.id IS
   'Identificador interno del usuario.';
 COMMENT ON COLUMN users.name IS
-  'Nombre visible en la interfaz y en el panel de administración.';
+  'Nombre visible en la interfaz y en el panel de administración; hasta 120 caracteres.';
 COMMENT ON COLUMN users.email IS
-  'Correo único y normalizado en minúsculas; se usa para iniciar sesión.';
+  'Correo único y normalizado en minúsculas; se usa para iniciar sesión y admite hasta 254 caracteres.';
 COMMENT ON COLUMN users.password IS
   'Hash bcrypt de la contraseña. Las cuentas de Google guardan un marcador no utilizable.';
 COMMENT ON COLUMN users.role IS
@@ -113,6 +117,42 @@ COMMENT ON COLUMN books.updated_at IS
   'Última modificación; bookService la actualiza al editar.';
 
 -- ------------------------------------------------------------
+-- Auditoría de seguridad
+-- ------------------------------------------------------------
+-- `target_type` + `target_id` identifican el recurso afectado sin
+-- acoplar la tabla a una FK polimórfica. Si se elimina el actor,
+-- el evento se conserva y `actor_user_id` queda en NULL.
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  action VARCHAR(64) NOT NULL,
+  target_type VARCHAR(40),
+  target_id INTEGER,
+  metadata JSONB,
+  ip_address VARCHAR(45),
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE audit_logs IS
+  'Eventos de seguridad: login, registro, cambios de rol y bajas de usuarios.';
+COMMENT ON COLUMN audit_logs.id IS
+  'Identificador interno del evento.';
+COMMENT ON COLUMN audit_logs.actor_user_id IS
+  'Usuario autenticado que ejecuta la acción; NULL en un login fallido o si la cuenta se elimina.';
+COMMENT ON COLUMN audit_logs.action IS
+  'Acción registrada: AUTH_LOGIN, AUTH_LOGIN_FAILED, AUTH_REGISTER, USER_ROLE_CHANGED o USER_DELETED.';
+COMMENT ON COLUMN audit_logs.target_type IS
+  'Tipo del recurso afectado, por ejemplo user.';
+COMMENT ON COLUMN audit_logs.target_id IS
+  'Id del recurso afectado, por ejemplo users.id.';
+COMMENT ON COLUMN audit_logs.metadata IS
+  'Contexto libre del evento en JSONB; nunca incluye contraseñas ni hashes.';
+COMMENT ON COLUMN audit_logs.ip_address IS
+  'IP del cliente que originó la acción (IPv4 o IPv6, hasta 45 caracteres).';
+COMMENT ON COLUMN audit_logs.created_at IS
+  'Momento en que se registró el evento.';
+
+-- ------------------------------------------------------------
 -- Índices
 -- ------------------------------------------------------------
 -- Listado del dashboard y de la vista de libros:
@@ -170,3 +210,19 @@ BEGIN
   END IF;
 END
 $$;
+
+-- Auditoría: eventos recientes por actor, por acción y por recurso.
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created
+  ON audit_logs (actor_user_id, created_at DESC);
+COMMENT ON INDEX idx_audit_logs_actor_created IS
+  'Eventos de un actor ordenados del más reciente al más antiguo.';
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action_created
+  ON audit_logs (action, created_at DESC);
+COMMENT ON INDEX idx_audit_logs_action_created IS
+  'Filtro por acción (por ejemplo, logins fallidos) ordenado por fecha.';
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_target
+  ON audit_logs (target_type, target_id);
+COMMENT ON INDEX idx_audit_logs_target IS
+  'Eventos que afectaron a un mismo recurso.';

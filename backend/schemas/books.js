@@ -95,10 +95,7 @@ const consultaListado = z.object({
     ausenteSiVacio,
     z.enum(CAMPOS_ORDEN, mensajeEnum('sort', CAMPOS_ORDEN)).default('updated_at')
   ),
-  order: z.preprocess(
-    ausenteSiVacio,
-    z.enum(DIRECCIONES, mensajeEnum('order', DIRECCIONES)).default('desc')
-  ),
+  order: z.preprocess(ausenteSiVacio, z.enum(DIRECCIONES, mensajeEnum('order', DIRECCIONES)).default('desc')),
   // Compatibilidad con el panel admin anterior: ?all=true devuelve la
   // lista completa (solo se honra para administradores en el controlador).
   all: z.preprocess(

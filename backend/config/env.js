@@ -28,7 +28,7 @@ if (enRunnerDePruebas) {
 function opcional(esquema) {
   return z.preprocess(
     (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
-    esquema,
+    esquema
   );
 }
 
@@ -38,13 +38,12 @@ const esquemaPuerto = z.coerce
   .min(1, 'debe estar entre 1 y 65535')
   .max(65535, 'debe estar entre 1 y 65535');
 
-const nivelDeLogPorDefecto =
-  nodeEnv === 'test' ? 'silent' : nodeEnv === 'production' ? 'info' : 'debug';
+const nivelDeLogPorDefecto = nodeEnv === 'test' ? 'silent' : nodeEnv === 'production' ? 'info' : 'debug';
 
 const esquemaTrustProxy = z
   .preprocess(
     (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
-    z.string().optional(),
+    z.string().optional()
   )
   .transform((valor, ctx) => {
     if (valor === undefined) return false;
@@ -103,11 +102,10 @@ const esquemaEntorno = z
       z
         .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], {
           errorMap: () => ({
-            message:
-              'debe ser uno de: fatal, error, warn, info, debug, trace, silent',
+            message: 'debe ser uno de: fatal, error, warn, info, debug, trace, silent',
           }),
         })
-        .default(nivelDeLogPorDefecto),
+        .default(nivelDeLogPorDefecto)
     ),
     SESSION_SECRET: z
       .string({
@@ -116,36 +114,27 @@ const esquemaEntorno = z
       })
       .min(32, 'debe tener al menos 32 caracteres'),
     SESSION_TTL_HORAS: opcional(
-      z
-        .coerce
+      z.coerce
         .number({ invalid_type_error: 'debe ser un número' })
         .int('debe ser un número entero')
         .min(1, 'debe ser mayor o igual a 1')
         .max(720, 'no puede superar las 720 horas')
-        .default(24),
+        .default(24)
     ),
     DATABASE_URL: opcional(
       z
         .string()
         .trim()
         .url('debe ser una URL válida, por ejemplo postgres://usuario:clave@localhost:5432/libreria_pablito')
-        .optional(),
+        .optional()
     ),
     DB_HOST: z.string().trim().min(1, 'no puede estar vacía').default('localhost'),
     DB_PORT: opcional(esquemaPuerto.default(5432)),
     DB_USER: z.string().trim().min(1, 'no puede estar vacía').default('postgres'),
     DB_PASSWORD: z.string().default(''),
-    DB_NAME: z
-      .string()
-      .trim()
-      .min(1, 'no puede estar vacía')
-      .default('libreria_pablito'),
-    GOOGLE_CLIENT_ID: opcional(
-      z.string().trim().min(1, 'no puede estar vacía').optional(),
-    ),
-    GOOGLE_CLIENT_SECRET: opcional(
-      z.string().trim().min(1, 'no puede estar vacía').optional(),
-    ),
+    DB_NAME: z.string().trim().min(1, 'no puede estar vacía').default('libreria_pablito'),
+    GOOGLE_CLIENT_ID: opcional(z.string().trim().min(1, 'no puede estar vacía').optional()),
+    GOOGLE_CLIENT_SECRET: opcional(z.string().trim().min(1, 'no puede estar vacía').optional()),
   })
   .superRefine((valores, ctx) => {
     const tieneId = Boolean(valores.GOOGLE_CLIENT_ID);
@@ -155,24 +144,16 @@ const esquemaEntorno = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: [tieneId ? 'GOOGLE_CLIENT_SECRET' : 'GOOGLE_CLIENT_ID'],
-        message:
-          'GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET deben configurarse juntas (ambas o ninguna)',
+        message: 'GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET deben configurarse juntas (ambas o ninguna)',
       });
     }
   });
 
 // Consideramos que hay base configurada cuando el entorno la declara de forma
 // explícita; los valores por defecto de desarrollo no cuentan.
-const variablesDeBase = [
-  'DATABASE_URL',
-  'DB_HOST',
-  'DB_PORT',
-  'DB_USER',
-  'DB_PASSWORD',
-  'DB_NAME',
-];
+const variablesDeBase = ['DATABASE_URL', 'DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'];
 const baseDeDatosConfigurada = variablesDeBase.some(
-  (variable) => (process.env[variable] || '').trim() !== '',
+  (variable) => (process.env[variable] || '').trim() !== ''
 );
 
 const resultado = esquemaEntorno.safeParse({
@@ -205,7 +186,7 @@ function construirMensajeDeError(errorZod) {
     detalles,
     '',
     'Definilas en backend/.env o en el entorno del proceso. Revisá backend/.env.example.',
-    'Para generar SESSION_SECRET: node -e "process.stdout.write(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"',
+    "Para generar SESSION_SECRET: node -e \"process.stdout.write(require('crypto').randomBytes(48).toString('base64url'))\"",
   ].join('\n');
 }
 

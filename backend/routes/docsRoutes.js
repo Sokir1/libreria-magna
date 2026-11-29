@@ -77,8 +77,28 @@ const opcionesSwagger = {
 
 const router = express.Router();
 
+// Swagger UI se sirve desde el mismo origen, pero su HTML de arranque
+// usa un script y estilos en línea. El resto de la aplicación mantiene
+// la CSP estricta de middleware/security.js; esta política solo se
+// aplica bajo /api/docs y /api/docs.json.
+const CSP_DOCUMENTACION = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "script-src-attr 'none'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "manifest-src 'self'",
+].join('; ');
+
 // Solo afecta a la documentación: no cambia cabeceras de las rutas de la API.
 function cabecerasDocumentacion(_req, res, next) {
+  res.set('Content-Security-Policy', CSP_DOCUMENTACION);
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Cache-Control', 'no-store');
   next();

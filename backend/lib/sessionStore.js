@@ -14,10 +14,7 @@ const TIEMPO_PODA_SEGUNDOS = 15 * 60;
 
 function crearAlmacen() {
   if (config.db.configured && !config.isTest) {
-    logger.info(
-      { almacen: 'postgresql', tabla: 'session' },
-      'Sesiones persistidas en PostgreSQL',
-    );
+    logger.info({ almacen: 'postgresql', tabla: 'session' }, 'Sesiones persistidas en PostgreSQL');
 
     return new PgSession({
       pool,
@@ -30,7 +27,7 @@ function crearAlmacen() {
 
   logger.warn(
     { entorno: config.nodeEnv },
-    'Sesiones en MemoryStore: no sobreviven a un reinicio y no son aptas para producción. Configurá DATABASE_URL o DB_HOST/DB_NAME/DB_USER para usar PostgreSQL.',
+    'Sesiones en MemoryStore: no sobreviven a un reinicio y no son aptas para producción. Configurá DATABASE_URL o DB_HOST/DB_NAME/DB_USER para usar PostgreSQL.'
   );
 
   // MemoryStore explícito: es una caída consciente, no un descuido. En

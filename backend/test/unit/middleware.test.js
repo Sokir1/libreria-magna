@@ -8,7 +8,7 @@
 // config/env.js exige SESSION_SECRET al importarse.
 process.env.SESSION_SECRET = 'secreto-de-pruebas-unitarias-con-mas-de-32-caracteres';
 
-const { test } = require('node:test');
+const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -16,7 +16,20 @@ const { spawnSync } = require('node:child_process');
 const { requireAuth, requireAdmin } = require('../../middleware/auth');
 const { validate, validateBody, validateQuery, validateParams } = require('../../middleware/validate');
 const { libroCrear, perfilActualizar, consultaListado, idParams } = require('../../schemas');
+const { crearFakePool } = require('../helpers/fakePool');
+const db = require('../../config/db');
 const app = require('../../app');
+
+let pool;
+
+beforeEach(() => {
+  pool = crearFakePool();
+  db.setPoolForTests(pool);
+});
+
+afterEach(() => {
+  db.resetPoolForTests();
+});
 
 // ------------------------------------------------------------
 // Utilidades
@@ -81,35 +94,99 @@ function ejecutarManejadorDeErrores(error, { id = 'req-1' } = {}) {
 // ------------------------------------------------------------
 // Autenticación
 // ------------------------------------------------------------
-test('requireAuth responde 401 cuando no hay sesión', () => {
+test('requireAuth responde 401 cuando no hay sesión', async () => {
   const res = crearRes();
   let siguiente = false;
 
-  requireAuth({ session: {} }, res, () => {
+  await requireAuth({ session: {} }, res, () => {
     siguiente = true;
   });
 
   assert.equal(res.statusCode, 401);
   assert.deepEqual(res.cuerpo, { error: 'Debes iniciar sesión para acceder' });
   assert.equal(siguiente, false);
+  assert.equal(pool.llamadas.length, 0, 'sin usuario en sesión no consulta la base');
 });
 
-test('requireAuth deja pasar cuando hay usuario en sesión', () => {
+test('requireAuth refresca nombre, correo y rol desde PostgreSQL', async () => {
+  pool.setNextResult([
+    {
+      id: 1,
+      name: 'Ana Actualizada',
+      email: 'ana@example.com',
+      role: 'admin',
+      avatar_url: '',
+      created_at: '2026-01-01T00:00:00.000Z',
+    },
+  ]);
   const res = crearRes();
+  const req = {
+    session: {
+      user: { id: 1, name: 'Nombre viejo', email: 'viejo@example.com', role: 'user' },
+    },
+  };
   let llamado = 0;
 
-  requireAuth({ session: { user: { id: 1, role: 'user' } } }, res, () => {
+  await requireAuth(req, res, () => {
     llamado += 1;
   });
 
   assert.equal(llamado, 1);
   assert.equal(res.statusCode, null);
+  assert.deepEqual(req.session.user, {
+    id: 1,
+    name: 'Ana Actualizada',
+    email: 'ana@example.com',
+    role: 'admin',
+  });
+  assert.match(
+    pool.llamadas[0].sql,
+    /SELECT id, name, email, role, avatar_url, created_at FROM users WHERE id = \$1/
+  );
+  assert.deepEqual(pool.llamadas[0].params, [1]);
 });
 
-test('requireAdmin responde 401 sin sesión y 403 a quien no es admin', () => {
+test('requireAuth destruye la sesión y responde 401 si el usuario fue eliminado', async () => {
+  const res = crearRes();
+  let destruida = false;
+  let siguiente = false;
+  const req = {
+    session: {
+      user: { id: 2, role: 'user' },
+      destroy(callback) {
+        destruida = true;
+        callback(null);
+      },
+    },
+  };
+
+  await requireAuth(req, res, () => {
+    siguiente = true;
+  });
+
+  assert.equal(res.statusCode, 401);
+  assert.deepEqual(res.cuerpo, { error: 'Debes iniciar sesión para acceder' });
+  assert.equal(destruida, true);
+  assert.equal(siguiente, false);
+});
+
+test('requireAuth deriva a next() los errores del pool', async () => {
+  pool.setQueryHandler(async () => {
+    throw new Error('conexión perdida');
+  });
+  const res = crearRes();
+  const error = await new Promise((resolve) => {
+    requireAuth({ session: { user: { id: 1 } } }, res, resolve);
+  });
+
+  assert.equal(error.message, 'conexión perdida');
+  assert.equal(res.statusCode, null);
+});
+
+test('requireAdmin responde 401 sin sesión y 403 a quien fue degradado', async () => {
   const sinSesion = crearRes();
   let siguienteSinSesion = false;
-  requireAdmin({ session: {} }, sinSesion, () => {
+  await requireAdmin({ session: {} }, sinSesion, () => {
     siguienteSinSesion = true;
   });
 
@@ -117,21 +194,26 @@ test('requireAdmin responde 401 sin sesión y 403 a quien no es admin', () => {
   assert.deepEqual(sinSesion.cuerpo, { error: 'Debes iniciar sesión' });
   assert.equal(siguienteSinSesion, false);
 
+  pool.setNextResult([{ id: 1, name: 'Ana', email: 'ana@example.com', role: 'user' }]);
   const lector = crearRes();
+  const req = { session: { user: { id: 1, role: 'admin' } } };
   let siguienteLector = false;
-  requireAdmin({ session: { user: { id: 1, role: 'user' } } }, lector, () => {
+
+  await requireAdmin(req, lector, () => {
     siguienteLector = true;
   });
 
   assert.equal(lector.statusCode, 403);
   assert.deepEqual(lector.cuerpo, { error: 'Acceso solo para administradores' });
   assert.equal(siguienteLector, false);
+  assert.equal(req.session.user.role, 'user', 'la sesión refleja el rol actual');
 });
 
-test('requireAdmin deja pasar a un administrador', () => {
+test('requireAdmin deja pasar a un administrador vigente', async () => {
+  pool.setNextResult([{ id: 1, name: 'Ana', email: 'ana@example.com', role: 'admin' }]);
   let llamado = 0;
 
-  requireAdmin({ session: { user: { id: 1, role: 'admin' } } }, crearRes(), () => {
+  await requireAdmin({ session: { user: { id: 1, role: 'admin' } } }, crearRes(), () => {
     llamado += 1;
   });
 

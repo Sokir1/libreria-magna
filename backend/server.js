@@ -24,7 +24,7 @@ const { logger } = require('./lib/logger');
 // En producción no se admite un MemoryStore silencioso.
 if (config.isProduction && !config.db.configured) {
   logger.fatal(
-    'Producción exige base de datos para persistir sesiones: configurá DATABASE_URL o DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME.',
+    'Producción exige base de datos para persistir sesiones: configurá DATABASE_URL o DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME.'
   );
   process.exit(1);
 }
@@ -61,10 +61,7 @@ async function apagar(senal, codigoSalida) {
   logger.info({ senal }, 'Apagado ordenado iniciado');
 
   const temporizador = setTimeout(() => {
-    logger.error(
-      { senal },
-      'El apagado superó los 10 segundos; se fuerza la salida',
-    );
+    logger.error({ senal }, 'El apagado superó los 10 segundos; se fuerza la salida');
     process.exit(1);
   }, TIEMPO_MAXIMO_APAGADO_MS);
   temporizador.unref();
@@ -99,7 +96,7 @@ server.listen(config.port, () => {
       trustProxy: config.trustProxy,
       sesiones: config.db.configured ? 'postgresql' : 'memory',
     },
-    'Librería Magna escuchando',
+    'Librería Magna escuchando'
   );
 });
 
