@@ -101,8 +101,9 @@ token through its request interceptor.
 
 ```bash
 cd backend
-npm test                  # 205 cases: 160 run without a database; 45 integration tests are skipped without TEST_DATABASE_URL
-npm run test:coverage     # c8 coverage with thresholds; needs TEST_DATABASE_URL like CI
+npm test                  # 219 cases: 174 run without a database; 45 integration tests are skipped without TEST_DATABASE_URL
+npm run test:e2e          # 4 browser E2E tests with headless Edge (see docs/E2E.md)
+npm run test:coverage     # c8 with thresholds (lines ≥ 90%, functions ≥ 90%, branches ≥ 84%); passes without a database
 npm run lint              # ESLint 9 with flat config
 npm run format:check      # Prettier
 ```

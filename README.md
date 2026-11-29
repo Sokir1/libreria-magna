@@ -88,8 +88,9 @@ Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
 
 ```powershell
 cd backend
-npm test                  # 205 casos: 160 se ejecutan sin base; 45 de integración se omiten sin TEST_DATABASE_URL
-npm run test:coverage     # cobertura c8 con umbrales; requiere TEST_DATABASE_URL como el CI
+npm test                  # 219 casos: 174 se ejecutan sin base; 45 de integración se omiten sin TEST_DATABASE_URL
+npm run test:e2e          # 4 pruebas E2E de navegador con Edge headless (ver docs/E2E.md)
+npm run test:coverage     # c8 con umbrales (líneas ≥ 90 %, funciones ≥ 90 %, ramas ≥ 84 %); pasa sin base
 npm run lint              # ESLint 9 (flat config)
 npm run format:check      # Prettier
 ```

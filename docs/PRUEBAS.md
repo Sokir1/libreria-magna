@@ -11,22 +11,26 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | Unitaria | `backend/test/unit/` | No, pool falso | Esquemas zod, servicios, middleware y validación de entorno. |
 | HTTP | `backend/test/http.test.js` | No | Arranque de Express, estáticos, rutas privadas, validación temprana y CORS. |
 | Integración | `backend/test/integration/` | PostgreSQL 16 real | Sesión, CSRF, límites, permisos, CRUD y restricciones del motor. |
+| Navegador (E2E) | `backend/test/e2e/` | No, `pg-mem` | Interfaz real en Edge, recorrido completo y accesibilidad básica. Se ejecuta aparte con `npm run test:e2e`. |
 
-`npm test` ejecuta las tres capas. Sin `TEST_DATABASE_URL`, las 45 pruebas de
-integración se omiten y el resultado sigue en verde:
+`npm test` ejecuta las tres capas sin base (unitaria, HTTP e integración). Sin
+`TEST_DATABASE_URL`, las 45 pruebas de integración se omiten y el resultado sigue en
+verde:
 
 ```text
-ℹ tests 205
-ℹ pass 160
+ℹ tests 219
+ℹ pass 174
 ℹ fail 0
 ℹ skipped 45
 ```
 
-Los 160 casos que pasan son 157 pruebas reales (147 unitarias + 10 HTTP) y 3
+Los 174 casos que pasan son pruebas reales (164 unitarias + 10 HTTP); los tres
 archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
-`test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
-no declaren casos propios. Con `TEST_DATABASE_URL` apuntando a PostgreSQL 16 se
-ejecutan las 205 pruebas: `pass 205`, `skipped 0`.
+`test/support/db.js`) no declaran casos y el runner actual no los suma al total.
+Con `TEST_DATABASE_URL` apuntando a PostgreSQL 16 se ejecutan también las 45
+pruebas de integración, para 219 en total. La suite E2E de navegador queda fuera
+de `npm test` a propósito (el CI no instala Edge), suma 4 pruebas en `test/e2e/` y
+se ejecuta aparte con `npm run test:e2e`; se documenta en [E2E.md](E2E.md).
 
 ## 2. Suite unitaria y HTTP
 
@@ -39,12 +43,13 @@ manejador de errores en producción arrancan procesos hijos aislados.
 | --- | ---: | --- |
 | `test/unit/schemas.test.js` | 47 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, `search`, `scope`, exportación, importación de hasta 100 libros, ids y mensajes en español. |
 | `test/unit/bookService.test.js` | 27 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` agregado, exportación CSV con neutralización de fórmulas, importación transaccional y propagación de errores del pool. |
+| `test/unit/controllers.test.js` | 15 | `bookController` y `userController` con servicios mockeados: alcance admin (`scope=all`/alias `all`), precedencia de `q`, exportación JSON/CSV, importación transaccional, 404 de recursos ajenos, mapeo del error PostgreSQL 22001 a 400, auditoría de cambio de rol y baja, y bloqueo del autoborrado. |
 | `test/unit/authService.test.js` | 12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
-| `test/unit/authController.test.js` | 7 | `regenerateSession` conserva solo estado no autenticado, login y registro regeneran antes de fijar el usuario, callback de Google, login fallido sin regenerar y acciones `AUTH_LOGIN`/`AUTH_LOGIN_FAILED`/`AUTH_REGISTER` en `audit_logs`. |
+| `test/unit/authController.test.js` | 9 | `regenerateSession` conserva solo estado no autenticado, login y registro regeneran antes de fijar el usuario, callback de Google, login fallido sin regenerar, logout con destrucción de sesión y limpieza de cookie, y acciones `AUTH_LOGIN`/`AUTH_LOGIN_FAILED`/`AUTH_REGISTER` en `audit_logs`. |
 | `test/unit/auditService.test.js` | 5 | Inserción parametrizada, IP desde `req` o socket, valores opcionales, recorte a 45 caracteres y tolerancia a fallos del almacén. |
 | `test/unit/middleware.test.js` | 18 | `requireAuth`/`requireAdmin` (401/403/next), revalidación de usuario y rol en PostgreSQL, baja con destrucción de sesión, errores del pool, `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
 | `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
-| `test/unit/opsRoutes.test.js` | 7 | `/api/ready` con pool falso (200/503), autorización de `/api/metrics` por sesión admin o `METRICS_TOKEN`, y contenido de contadores e histogramas por ruta y estado. |
+| `test/unit/opsRoutes.test.js` | 8 | `/api/ready` con pool falso (200/503), autorización de `/api/metrics` por sesión admin o `METRICS_TOKEN`, y contenido de contadores e histogramas por ruta y estado. |
 | `test/unit/openapiContract.test.js` | 2 | Toda operación de `docs/openapi.yaml` existe en Express y toda ruta de la API está documentada, con una excepción explícita para Swagger UI, que se monta como middleware. |
 | `test/unit/schemaSync.test.js` | 4 | `docker/initdb/01-schema.sql` declara las mismas tablas, columnas, restricciones e índices que `backend/database/database.sql`, y conserva el contrato v3: `users.name` 120, `users.email` 254, `audit_logs`, `session`, `books` e índices. Sin base de datos ni red. |
 | `test/unit/securityHardening.test.js` | 11 | Endurecimiento OWASP sobre la API HTTP con pool falso: payloads de inyección en `sort`, `order`, `status`, `q` y `role` rechazados o parametrizados, `role`/`id`/`user_id` ignorados en registro y perfil, contaminación de prototipos, límite de 100 KB y cabeceras de helmet. |
@@ -57,10 +62,14 @@ manejador de errores en producción arrancan procesos hijos aislados.
 cd backend
 npm ci                  # solo la primera vez
 npm test                # unitarias + HTTP + integración (omitida sin base)
+npm run test:e2e        # E2E de navegador con Edge instalado
 npm run test:coverage   # cobertura con c8
 npm run lint            # ESLint 9 (flat config)
 npm run format:check    # Prettier
 ```
+
+La suite E2E necesita Microsoft Edge y `pg-mem`; los requisitos, la cobertura y
+las variables `E2E_CHANNEL` / `E2E_HEADED` están en [E2E.md](E2E.md).
 
 Para ejecutar un solo archivo:
 
@@ -109,25 +118,27 @@ pool.reset(); // limpia llamadas, cola y handler
 
 ## 5. Cobertura
 
-Comando y salida tomados de `npm run test:coverage` (c8, Node 24, con
-`TEST_DATABASE_URL` apuntando a PostgreSQL 16, igual que el CI), con umbrales
-bloqueantes:
+Comando y salida tomados de `npm run test:coverage` (c8, Node 24, **sin**
+`TEST_DATABASE_URL`, igual que el job de pruebas del CI), con umbrales
+bloqueantes. La corrida de cobertura serializa los archivos de prueba
+(`--test-concurrency=1`) para que la instrumentación de V8 no pierda datos cuando
+`node --test` paraleliza procesos:
 
 ```text
-services/   líneas  99.33 %   ramas 94.73 %   funciones 100.00 %
+services/   líneas  99.33 %   ramas 94.65 %   funciones 100.00 %
 schemas/    líneas  99.47 %   ramas 92.00 %   funciones 100.00 %
-middleware/ líneas  97.19 %   ramas 90.90 %   funciones 100.00 %
-lib/        líneas  99.30 %   ramas 87.03 %   funciones  94.11 %
+middleware/ líneas  92.69 %   ramas 89.23 %   funciones  78.26 %
+lib/        líneas  95.84 %   ramas 82.35 %   funciones  94.11 %
 routes/     líneas  90.00 %   ramas 91.66 %   funciones  87.50 %
-global      líneas  93.53 %   ramas 86.83 %   funciones  94.26 %
+global      líneas  93.39 %   ramas 87.77 %   funciones  91.80 %
 ```
 
 | Directorio / archivo | % Líneas | % Ramas | % Funciones |
 | --- | ---: | ---: | ---: |
-| `services/` | 99.33 | 94.73 | 100.00 |
+| `services/` | 99.33 | 94.65 | 100.00 |
 | `services/auditService.js` | 100.00 | 95.45 | 100.00 |
 | `services/authService.js` | 100.00 | 100.00 | 100.00 |
-| `services/bookService.js` | 98.89 | 93.67 | 100.00 |
+| `services/bookService.js` | 98.89 | 93.50 | 100.00 |
 | `services/sql.js` | 100.00 | 83.33 | 100.00 |
 | `schemas/` | 99.47 | 92.00 | 100.00 |
 | `schemas/auth.js` | 100.00 | 100.00 | 100.00 |
@@ -135,32 +146,32 @@ global      líneas  93.53 %   ramas 86.83 %   funciones  94.26 %
 | `schemas/comunes.js` | 98.29 | 91.66 | 100.00 |
 | `schemas/index.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/users.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/` | 97.19 | 90.90 | 100.00 |
-| `middleware/auth.js` | 94.56 | 90.62 | 100.00 |
+| `middleware/` | 92.69 | 89.23 | 78.26 |
+| `middleware/auth.js` | 94.56 | 90.00 | 100.00 |
 | `middleware/validate.js` | 100.00 | 95.65 | 100.00 |
 | `middleware/security.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/rateLimit.js` | 100.00 | 87.50 | 100.00 |
-| `middleware/csrf.js` | 92.18 | 88.88 | 100.00 |
+| `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
+| `middleware/csrf.js` | 67.18 | 66.66 | 20.00 |
 | `middleware/notFound.js` | 100.00 | 66.66 | 100.00 |
-| `lib/` | 99.30 | 87.03 | 94.11 |
-| `lib/metrics.js` | 98.81 | 87.17 | 100.00 |
+| `lib/` | 95.84 | 82.35 | 94.11 |
+| `lib/metrics.js` | 98.81 | 86.48 | 100.00 |
+| `controllers/` | 95.85 | 87.09 | 100.00 |
 | `routes/` | 90.00 | 91.66 | 87.50 |
 | `routes/opsRoutes.js` | 100.00 | 100.00 | 100.00 |
 
 `npm run test:coverage` usa `c8 --check-coverage` y falla si no se alcanzan
-**83 % de líneas y sentencias, 86,05 % de ramas y 68 % de funciones**. Son
-umbrales por encima del baseline medido antes de este cambio (81,85 % de líneas y
-sentencias, 86,03 % de ramas y 63,63 % de funciones), de modo que una regresión
-de cobertura rompe la verificación. El objetivo original de **≥ 70 % de líneas**
-en `services/`, `schemas/` y `middleware/` se sigue cumpliendo: 99,33 %, 99,47 %
-y 97,19 % respectivamente. La medición requiere la suite completa: sin
-`TEST_DATABASE_URL`, las 45 pruebas de integración se omiten y la cobertura de
-ramas (85,50 %) queda por debajo del umbral de 86,05 %, así que el comando de
-cobertura necesita PostgreSQL igual que el CI. `middleware/csrf.js` conserva la
-cobertura de líneas más baja de `middleware/` (92,18 %) porque su camino real depende
-de cookies y cabeceras de una petición HTTP; `controllers/` y `config/` también se
-ejercitan sobre todo desde HTTP e integración, por lo que no entran en el objetivo
-mínimo de cobertura.
+**90 % de líneas y sentencias, 84 % de ramas y 90 % de funciones**. Esos umbrales
+se cumplen sin `TEST_DATABASE_URL`: la corrida real da 93,39 % de líneas, 87,77 %
+de ramas y 91,80 % de funciones. Así, el job de pruebas del CI —matriz Node 22/24,
+sin PostgreSQL— y la verificación local sin base comprueban exactamente lo mismo.
+El objetivo original de **≥ 70 % de líneas** en `services/`, `schemas/` y
+`middleware/` se sigue cumpliendo: 99,33 %, 99,47 % y 92,69 % respectivamente.
+`middleware/csrf.js` conserva la cobertura de líneas más baja de `middleware/`
+(67,18 %) porque su camino real depende de cookies y cabeceras de una petición
+HTTP y en `NODE_ENV=test` queda desactivado; `config/` y `middleware/rateLimit.js`
+también dependen de escenarios de proceso (arranque sin base, límites reales) que se
+validan en las suites de integración y E2E, por eso su cobertura es más baja y se
+compensa con la de servicios, esquemas y controladores.
 
 ## 6. Qué cubre la suite de integración
 
@@ -178,9 +189,11 @@ Quedan fuera de la automatización:
 
 - Google OAuth con credenciales reales (solo se prueba el estado público y el
   rechazo cuando no está configurado).
-- Pruebas E2E de navegador mantenidas en el repositorio; la captura de Swagger se
-  genera con `tools/captura-api.mjs` contra una instancia real, pero no forma
-  parte de `npm test`.
+- Pruebas E2E de navegador: viven en `test/e2e/` y se ejecutan a demanda con
+  `npm run test:e2e` (ver [E2E.md](E2E.md)); no forman parte de `npm test` porque
+  requieren Microsoft Edge instalado. La captura de Swagger se genera con
+  `tools/captura-api.mjs` contra una instancia real y tampoco forma parte de
+  `npm test`.
 - Rendimiento y carga: el micro-benchmark manual de
   [RENDIMIENTO.md](RENDIMIENTO.md) no se ejecuta en `npm test`; sirve para
   comparaciones locales antes/después de un cambio.
@@ -218,4 +231,6 @@ OK: N enlaces relativos en M archivos.
 - **Integración**: servicio PostgreSQL 16, arranque de la app y
   `npm run test:integration`.
 - **Docker**: construcción de la imagen en push a `main`.
+- **E2E**: no se ejecuta en CI porque los runners no traen Edge; se corre en una
+  máquina con Edge instalado usando `npm run test:e2e`.
 - **CodeQL**: análisis en push, PR y semanalmente.

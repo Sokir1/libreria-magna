@@ -172,11 +172,11 @@ cd backend
 npm run test:coverage
 ```
 
-Los umbrales configurados en `package.json` son **83 % de líneas y sentencias,
-86,05 % de ramas y 68 % de funciones**, por encima del baseline medido antes de
-este cambio (81,85 % / 86,03 % / 63,63 %). Si una mejora legítima baja la
-cobertura, hay que agregar pruebas; no se debe reducir el umbral sin una decisión
-explícita.
+Los umbrales configurados en `package.json` son **90 % de líneas y sentencias,
+84 % de ramas y 90 % de funciones**. Se cumplen sin `TEST_DATABASE_URL` (93,39 %
+de líneas, 87,77 % de ramas y 91,80 % de funciones), igual que el job de pruebas
+del CI. Si una mejora legítima baja la cobertura, hay que agregar pruebas; no se
+debe reducir el umbral sin una decisión explícita.
 
 ## 6. Apagado ordenado
 

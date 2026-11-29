@@ -1,0 +1,588 @@
+'use strict';
+
+/* global document, window, localStorage */
+
+// ============================================================
+// test/e2e/app.e2e.test.js
+// Pruebas E2E de navegador real para Librería Magna.
+//
+// - Usa `playwright-core` con el Microsoft Edge instalado en la
+//   máquina (`channel: 'msedge'`), igual que tools/captura-api.mjs.
+//   No descarga navegadores ni levanta servicios externos.
+// - Levanta la app Express en proceso sobre 127.0.0.1:0 (puerto
+//   efímero) y sustituye PostgreSQL por `pg-mem` mediante la costura
+//   `setPoolForTests` de config/db.js.
+// - Los tests son de caja negra: navegan las páginas reales, usan el
+//   cliente CSRF del frontend y verifican la interfaz y la API.
+//
+// Ejecución: `npm run test:e2e` (ver docs/E2E.md).
+// Este archivo queda fuera de `npm test` a propósito: el CI no tiene
+// Edge instalado y las pruebas de navegador no deben romperlo.
+// ============================================================
+
+process.env.NODE_ENV = 'test';
+process.env.LOG_LEVEL = 'silent';
+process.env.SESSION_SECRET = 'e2e-libreria-magna-secreto-de-pruebas-2026';
+
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const bcrypt = require('bcrypt');
+const { newDb } = require('pg-mem');
+const { chromium } = require('playwright-core');
+
+const app = require('../../app');
+const db = require('../../config/db');
+
+// Canal del navegador instalado. Se puede sobreescribir con
+// E2E_CHANNEL=chrome (o cualquier canal soportado por Playwright).
+const CANAL = (process.env.E2E_CHANNEL || 'msedge').trim();
+const MODO_VISIBLE = process.env.E2E_HEADED === '1';
+const PASSWORD_E2E = 'ClaveSegura123';
+const EMAIL_E2E = 'lectora.e2e@example.com';
+
+// pg-mem no implementa ILIKE ... ESCAPE ni calcula bien los FILTER de
+// getStats. El pool de pruebas reescribe esas dos consultas para que la
+// app se comporte como con PostgreSQL sin tocar código de producción.
+const dbMemoria = newDb();
+const adaptadorPg = dbMemoria.adapters.createPg();
+const poolMemoria = new adaptadorPg.Pool();
+
+const poolE2E = {
+  query: consultarConPuente,
+  end: () => poolMemoria.end(),
+};
+
+let servidor = null;
+let baseUrl = '';
+let navegador = null;
+
+async function consultarConPuente(sql, params = []) {
+  const texto = String(sql);
+
+  if (texto.includes('COUNT(*) FILTER (WHERE status')) {
+    return estadisticasDelUsuario(params[0]);
+  }
+
+  if (texto.includes('ILIKE')) {
+    const traducida = texto.replace(/(\w+\.\w+) ILIKE (\$\d+) ESCAPE '\\'/g, 'LOWER($1) LIKE LOWER($2)');
+    return poolMemoria.query(traducida, params);
+  }
+
+  return poolMemoria.query(texto, params);
+}
+
+/** Calcula las estadísticas que en PostgreSQL resuelve getStats con FILTER. */
+async function estadisticasDelUsuario(userId) {
+  const { rows } = await poolMemoria.query('SELECT status, rating FROM books WHERE user_id = $1', [userId]);
+
+  const contar = (estado) => rows.filter((fila) => fila.status === estado).length;
+  const calificados = rows.filter((fila) => Number(fila.rating) > 0);
+  const promedio =
+    calificados.length === 0
+      ? 0
+      : calificados.reduce((suma, fila) => suma + Number(fila.rating), 0) / calificados.length;
+
+  return {
+    rows: [
+      {
+        total: rows.length,
+        leidos: contar('leido'),
+        leyendo: contar('leyendo'),
+        por_leer: contar('por_leer'),
+        abandonados: contar('abandonado'),
+        promedio_rating: promedio.toFixed(1),
+      },
+    ],
+    rowCount: 1,
+  };
+}
+
+async function crearEsquema() {
+  await poolMemoria.query(`
+    CREATE TABLE users (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      email VARCHAR(150) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      role VARCHAR(20) NOT NULL DEFAULT 'user',
+      avatar_url VARCHAR(500) NOT NULL DEFAULT '',
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT users_role_check CHECK (role IN ('user', 'admin', 'visitante')),
+      CONSTRAINT users_email_lowercase_check CHECK (email = LOWER(email))
+    );
+
+    CREATE TABLE books (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title VARCHAR(300) NOT NULL,
+      author VARCHAR(255) NOT NULL,
+      genre VARCHAR(100) NOT NULL DEFAULT 'General',
+      status VARCHAR(30) NOT NULL DEFAULT 'por_leer',
+      rating INTEGER NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT '',
+      cover_url VARCHAR(500) NOT NULL DEFAULT '',
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT books_status_check
+        CHECK (status IN ('por_leer', 'leyendo', 'leido', 'abandonado')),
+      CONSTRAINT books_rating_check CHECK (rating BETWEEN 0 AND 5)
+    );
+  `);
+}
+
+async function limpiarBase() {
+  await poolMemoria.query('DELETE FROM books');
+  await poolMemoria.query('DELETE FROM users');
+}
+
+async function crearUsuarioE2E({
+  email = EMAIL_E2E,
+  name = 'Lectora E2E',
+  role = 'user',
+  password = PASSWORD_E2E,
+} = {}) {
+  // Rondas bajas: el hash solo se usa para iniciar sesión en la suite.
+  const hash = await bcrypt.hash(password, 4);
+  const { rows } = await poolMemoria.query(
+    `INSERT INTO users (name, email, password, role)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, name, email, role`,
+    [name, email.toLowerCase(), hash, role]
+  );
+  return { ...rows[0], password };
+}
+
+async function crearLibroE2E({
+  userId,
+  title,
+  author,
+  genre = 'General',
+  status = 'por_leer',
+  rating = 0,
+  notes = '',
+  coverUrl = '',
+}) {
+  const { rows } = await poolMemoria.query(
+    `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING *`,
+    [title, author, genre, status, rating, notes, coverUrl, userId]
+  );
+  return rows[0];
+}
+
+function vigilarPagina(page) {
+  const diagnostico = { pageerrors: [], consola500: [], respuestas500: [] };
+
+  page.on('pageerror', (error) => {
+    diagnostico.pageerrors.push(error.message || String(error));
+  });
+  page.on('console', (mensaje) => {
+    if (mensaje.type() !== 'error') return;
+    const texto = mensaje.text();
+    if (/\b500\b|internal server error/i.test(texto)) {
+      diagnostico.consola500.push(texto);
+    }
+  });
+  page.on('response', (respuesta) => {
+    if (respuesta.status() >= 500) {
+      diagnostico.respuestas500.push(`${respuesta.status()} ${respuesta.url()}`);
+    }
+  });
+
+  return diagnostico;
+}
+
+function assertSinErroresDePagina(diagnostico, contexto) {
+  assert.deepEqual(
+    diagnostico.pageerrors,
+    [],
+    `pageerror en ${contexto}: ${JSON.stringify(diagnostico.pageerrors)}`
+  );
+  assert.deepEqual(
+    diagnostico.consola500,
+    [],
+    `errores de consola 500 en ${contexto}: ${JSON.stringify(diagnostico.consola500)}`
+  );
+  assert.deepEqual(
+    diagnostico.respuestas500,
+    [],
+    `respuestas HTTP 5xx en ${contexto}: ${JSON.stringify(diagnostico.respuestas500)}`
+  );
+}
+
+async function crearContexto() {
+  return navegador.newContext({
+    viewport: { width: 1280, height: 900 },
+    locale: 'es-CL',
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+  });
+}
+
+async function esperarLibros(page, cantidad) {
+  await page.waitForFunction(
+    (total) => document.querySelectorAll('#books-container article.libro').length === total,
+    cantidad,
+    { timeout: 20000 }
+  );
+}
+
+async function iniciarSesion(page, email, password = PASSWORD_E2E) {
+  await page.goto(`${baseUrl}/login.html`, { waitUntil: 'load' });
+  await page.waitForSelector('#login-form');
+  await page.fill('#email', email);
+  await page.fill('#password', password);
+  await page.click('#btn-login');
+  await page.waitForURL('**/dashboard.html', { timeout: 20000 });
+  await page.waitForSelector('#navbar .js-tema');
+  await page.waitForFunction(
+    () => {
+      const stats = document.getElementById('stats-container');
+      return stats !== null && !stats.hasAttribute('aria-busy');
+    },
+    undefined,
+    { timeout: 20000 }
+  );
+}
+
+before(
+  async () => {
+    await crearEsquema();
+    db.setPoolForTests(poolE2E);
+
+    servidor = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => {
+      servidor.once('listening', resolve);
+      servidor.once('error', reject);
+    });
+    baseUrl = `http://127.0.0.1:${servidor.address().port}`;
+
+    try {
+      navegador = await chromium.launch({ channel: CANAL, headless: !MODO_VISIBLE });
+    } catch (error) {
+      throw new Error(
+        `No se pudo iniciar el navegador con channel "${CANAL}". ` +
+          'Esta suite usa Microsoft Edge instalado en la máquina; ' +
+          'ver docs/E2E.md para requisitos y alternativas. ' +
+          `Detalle: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  },
+  { timeout: 120000 }
+);
+
+beforeEach(async () => {
+  await limpiarBase();
+});
+
+after(async () => {
+  if (navegador) await navegador.close().catch(() => {});
+  if (servidor) {
+    await new Promise((resolve) => servidor.close(resolve));
+  }
+  await poolE2E.end().catch(() => {});
+  db.resetPoolForTests();
+  await db.end().catch(() => {});
+});
+
+test(
+  '1. las páginas públicas cargan sin errores y con estructura accesible',
+  { timeout: 120000 },
+  async (t) => {
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    const paginas = [
+      { ruta: '/', titulo: /librería\s+magna/i },
+      { ruta: '/login.html', titulo: /iniciar sesión/i },
+    ];
+
+    for (const { ruta, titulo } of paginas) {
+      await page.goto(`${baseUrl}${ruta}`, { waitUntil: 'load' });
+      await page.waitForSelector('#navbar .js-tema', { timeout: 20000 });
+
+      assert.equal(await page.getAttribute('html', 'lang'), 'es', `${ruta}: lang="es"`);
+      assert.equal(await page.locator('h1').count(), 1, `${ruta}: un solo <h1>`);
+      assert.match(
+        ((await page.locator('h1').textContent()) || '').replace(/\s+/g, ' ').trim(),
+        titulo,
+        `${ruta}: título del <h1>`
+      );
+
+      const saltar = page.locator('a.saltar[href="#contenido"]');
+      assert.equal(await saltar.count(), 1, `${ruta}: enlace para saltar al contenido`);
+      assert.equal(await saltar.isVisible(), true, `${ruta}: el enlace de salto es visible`);
+      assert.match(await saltar.innerText(), /Saltar al contenido/i);
+
+      assert.equal(await page.locator('main#contenido').count(), 1, `${ruta}: <main>`);
+      assert.equal(await page.locator('footer#footer').count(), 1, `${ruta}: <footer>`);
+    }
+
+    assertSinErroresDePagina(diagnostico, 'páginas públicas');
+  }
+);
+
+test('2. el tema claro/oscuro se alterna y persiste en localStorage', { timeout: 120000 }, async (t) => {
+  const contexto = await crearContexto();
+  t.after(() => contexto.close());
+  const page = await contexto.newPage();
+
+  await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+  await page.waitForSelector('#navbar .js-tema');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tema')), null);
+
+  await page.click('#navbar .js-tema');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tema')), 'dark');
+  assert.equal(await page.getAttribute('meta[name="theme-color"]', 'content'), '#120c08');
+
+  const anuncio = page.locator('#anuncio-tema');
+  assert.equal(await anuncio.getAttribute('aria-live'), 'polite');
+  assert.match(await anuncio.innerText(), /Tema oscuro activado/);
+
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('#navbar .js-tema');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tema')), 'dark');
+
+  await page.click('#navbar .js-tema');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tema')), 'light');
+
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('#navbar .js-tema');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tema')), 'light');
+});
+
+test(
+  '3. recorrido completo: login, búsqueda, alta, edición, borrado y logout',
+  { timeout: 120000 },
+  async (t) => {
+    const usuario = await crearUsuarioE2E();
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Meditaciones',
+      author: 'Marco Aurelio',
+      genre: 'Filosofía',
+      status: 'leido',
+      rating: 5,
+    });
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'La Odisea',
+      author: 'Homero',
+      genre: 'Poesía',
+      status: 'por_leer',
+    });
+
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    assert.equal((await page.locator('#stat-total').innerText()).trim(), '2');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#recent-books article.libro').length === 2,
+      undefined,
+      { timeout: 20000 }
+    );
+
+    // Catálogo, búsqueda y filtro por estado.
+    await page.goto(`${baseUrl}/items.html`, { waitUntil: 'load' });
+    await esperarLibros(page, 2);
+
+    await page.fill('#search-input', 'medit');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#books-container article.libro').length === 1,
+      undefined,
+      { timeout: 20000 }
+    );
+    assert.match(await page.locator('#books-container .libro__titulo').innerText(), /Meditaciones/);
+    assert.doesNotMatch(await page.locator('#books-container').innerText(), /La Odisea/);
+    assert.equal(
+      ((await page.locator('#catalogo-contador').textContent()) || '').trim(),
+      'Mostrando 1–1 de 1 libro'
+    );
+
+    await page.fill('#search-input', '');
+    await esperarLibros(page, 2);
+
+    await page.click('[data-filter="leido"]');
+    assert.equal(await page.getAttribute('[data-filter="leido"]', 'aria-pressed'), 'true');
+    await esperarLibros(page, 1);
+    assert.match(await page.locator('#books-container .libro__titulo').innerText(), /Meditaciones/);
+
+    await page.click('[data-filter="todos"]');
+    await esperarLibros(page, 2);
+
+    // Alta de un libro desde el formulario real.
+    const tituloNuevo = 'El nombre de la rosa';
+    const notaNueva = 'Laberinto, biblioteca y herejía.';
+    await page.goto(`${baseUrl}/create-item.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#book-form');
+    await page.fill('#title', tituloNuevo);
+    await page.fill('#author', 'Umberto Eco');
+    await page.selectOption('#genre', 'Misterio');
+    await page.selectOption('#status', 'leyendo');
+    await page.selectOption('#rating', '4');
+    await page.fill('#notes', notaNueva);
+    await page.click('#btn-guardar');
+    await page.waitForURL('**/items.html', { timeout: 20000 });
+    await esperarLibros(page, 3);
+    assert.match(await page.locator('#books-container').innerText(), /El nombre de la rosa/);
+
+    const { rows: creados } = await poolMemoria.query(
+      'SELECT id, status, rating, notes FROM books WHERE title = $1',
+      [tituloNuevo]
+    );
+    assert.equal(creados.length, 1);
+    const libroId = creados[0].id;
+    assert.equal(creados[0].status, 'leyendo');
+    assert.equal(creados[0].rating, 4);
+    assert.equal(creados[0].notes, notaNueva);
+
+    // Edición de estado y calificación.
+    await page.goto(`${baseUrl}/edit-item.html?id=${libroId}`, { waitUntil: 'load' });
+    await page.waitForSelector('#form-editar:not([hidden])', { timeout: 20000 });
+    assert.equal(await page.inputValue('#title'), tituloNuevo);
+    await page.selectOption('#status', 'leido');
+    await page.selectOption('#rating', '5');
+    await page.click('#btn-guardar');
+    await page.waitForURL('**/items.html', { timeout: 20000 });
+    await esperarLibros(page, 3);
+
+    const tarjetaEditada = page.locator('article.libro', { hasText: tituloNuevo });
+    assert.equal(await tarjetaEditada.count(), 1);
+    assert.equal(((await tarjetaEditada.locator('.insignia').textContent()) || '').trim(), 'Leído');
+    assert.equal(await tarjetaEditada.locator('.estrellas').getAttribute('aria-label'), '5 de 5 estrellas');
+
+    const { rows: editados } = await poolMemoria.query('SELECT status, rating FROM books WHERE id = $1', [
+      libroId,
+    ]);
+    assert.deepEqual(editados[0], { status: 'leido', rating: 5 });
+
+    // Borrado con el diálogo de confirmación nativo.
+    await tarjetaEditada.locator('[data-accion="eliminar"]').click();
+    const dialogo = page.locator('dialog.confirmacion[open]');
+    await dialogo.waitFor({ timeout: 10000 });
+    assert.match(await dialogo.innerText(), /Eliminar libro/);
+    assert.match(await dialogo.innerText(), new RegExp(tituloNuevo));
+    await dialogo.locator('[data-accion="aceptar"]').click();
+
+    await esperarLibros(page, 2);
+    assert.equal(await page.locator('article.libro', { hasText: tituloNuevo }).count(), 0);
+    await page
+      .locator('.toast__texto', { hasText: 'Libro eliminado del catálogo.' })
+      .waitFor({ timeout: 10000 });
+
+    const { rows: eliminados } = await poolMemoria.query('SELECT id FROM books WHERE id = $1', [libroId]);
+    assert.equal(eliminados.length, 0);
+
+    // Logout: la sesión del servidor queda invalidada.
+    await page.click('#navbar .js-logout');
+    const dialogoCierre = page.locator('dialog.confirmacion[open]');
+    await dialogoCierre.waitFor({ timeout: 10000 });
+    await dialogoCierre.locator('[data-accion="aceptar"]').click();
+    await page.waitForURL('**/login.html', { timeout: 20000 });
+    await page.waitForSelector('#login-form');
+
+    const estadoSesion = await page.evaluate(async () => {
+      const respuesta = await fetch('/api/auth/me', { headers: { Accept: 'application/json' } });
+      return respuesta.status;
+    });
+    assert.equal(estadoSesion, 401);
+
+    assertSinErroresDePagina(diagnostico, 'recorrido completo');
+  }
+);
+
+test(
+  '4. foco por teclado, landmarks y estados ARIA (dialog, aria-live, aria-invalid)',
+  { timeout: 120000 },
+  async (t) => {
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+
+    // Formulario de login: validación accesible y foco en el primer error.
+    await page.goto(`${baseUrl}/login.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#login-form');
+    await page.click('#btn-login');
+    await page.waitForSelector('#email[aria-invalid="true"]');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'email');
+    assert.equal(await page.getAttribute('#email', 'aria-describedby'), 'email-error');
+    assert.equal(await page.getAttribute('#email-error', 'aria-live'), 'polite');
+    assert.match(await page.locator('#email-error').innerText(), /Ingresa tu correo/);
+    assert.equal(await page.getAttribute('#password', 'aria-invalid'), 'true');
+    assert.equal(await page.locator('#login-error').isHidden(), true);
+
+    // Landmarks y enlace de salto operable con teclado.
+    await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+    await page.waitForSelector('#navbar .js-tema');
+    assert.equal(await page.locator('main#contenido').count(), 1);
+    assert.equal(await page.locator('header#navbar').count(), 1);
+    assert.equal(await page.locator('footer#footer').count(), 1);
+    assert.equal(await page.locator('nav[aria-label="Navegación principal"]').count(), 1);
+
+    await page.keyboard.press('Tab');
+    const primerFoco = await page.evaluate(() => ({
+      clase: document.activeElement?.className || '',
+      texto: document.activeElement?.textContent?.trim() || '',
+    }));
+    assert.match(primerFoco.clase, /\bsaltar\b/);
+    assert.match(primerFoco.texto, /Saltar al contenido/);
+
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.location.hash === '#contenido');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'contenido');
+
+    // Región aria-live que anuncia el cambio de tema.
+    await page.click('#navbar .js-tema');
+    const anuncio = page.locator('#anuncio-tema[aria-live="polite"]');
+    await anuncio.waitFor({ timeout: 10000 });
+    assert.match(await anuncio.innerText(), /Tema (oscuro|claro) activado/);
+
+    // Diálogo nativo: atributos, foco inicial, trampa de foco y Escape.
+    const usuario = await crearUsuarioE2E({ email: 'a11y.e2e@example.com' });
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Libro accesible',
+      author: 'Autora E2E',
+      status: 'leido',
+    });
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    await page.goto(`${baseUrl}/items.html`, { waitUntil: 'load' });
+    await esperarLibros(page, 1);
+
+    assert.equal(await page.getAttribute('#catalogo-contador', 'role'), 'status');
+    assert.equal(await page.getAttribute('#catalogo-contador', 'aria-live'), 'polite');
+
+    const botonEliminar = page.locator('article.libro [data-accion="eliminar"]');
+    await botonEliminar.focus();
+    await page.keyboard.press('Enter');
+
+    const dialogo = page.locator('dialog.confirmacion[open]');
+    await dialogo.waitFor({ timeout: 10000 });
+    assert.equal(await dialogo.getAttribute('aria-modal'), 'true');
+    assert.equal(await dialogo.getAttribute('aria-labelledby'), 'confirmacion-titulo');
+    assert.equal((await page.locator('#confirmacion-titulo').innerText()).trim(), 'Eliminar libro');
+
+    await page.waitForFunction(() => document.activeElement?.dataset?.accion === 'cancelar');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.accion), 'aceptar');
+
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => {
+      const abierto = document.querySelector('dialog.confirmacion');
+      return abierto !== null && !abierto.open;
+    });
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.accion), 'eliminar');
+  }
+);

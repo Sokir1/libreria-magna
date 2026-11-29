@@ -44,6 +44,10 @@ function crearRes() {
       res.redireccion = destino;
       return res;
     },
+    clearCookie(nombre) {
+      res.cookieLimpiada = nombre;
+      return res;
+    },
   };
   return res;
 }
@@ -255,4 +259,33 @@ test('googleCallback regenera la sesión, guarda el usuario y audita AUTH_LOGIN'
   const auditoria = ultimaAuditoria();
   assert.deepEqual(auditoria.params.slice(0, 4), [3, ACCIONES.AUTH_LOGIN, 'user', 3]);
   assert.deepEqual(auditoria.params[4], { email: 'dani@example.com', metodo: 'google' });
+});
+
+// ------------------------------------------------------------
+// Logout
+// ------------------------------------------------------------
+test('logout destruye la sesión, limpia la cookie y confirma', async () => {
+  const res = crearRes();
+
+  await new Promise((resolve) => {
+    authController.logout(crearReq(), res);
+    resolve();
+  });
+
+  assert.equal(res.cookieLimpiada, 'lm.sid');
+  assert.deepEqual(res.cuerpo, { message: 'Sesión cerrada' });
+});
+
+test('logout responde 500 si el almacén de sesiones falla', async () => {
+  const req = crearReq();
+  req.session.destroy = (callback) => callback(new Error('almacén caído'));
+  const res = crearRes();
+
+  await new Promise((resolve) => {
+    authController.logout(req, res);
+    resolve();
+  });
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.cuerpo.error, 'Error al cerrar sesión');
 });

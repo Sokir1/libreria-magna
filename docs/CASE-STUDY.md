@@ -7,7 +7,7 @@ the parts that held up, and the debt that is still visible in the code.
 
 - Repository: [Librería Magna](../README.en.md) · Spanish README: [README.md](../README.md)
 - Stack: Node.js 22, Express 4, PostgreSQL 16, vanilla HTML/CSS/JS, Docker Compose
-- Tests: 205 cases (160 database-free, 45 PostgreSQL integration)
+- Tests: 219 cases (174 database-free, 45 PostgreSQL integration) plus 4 browser E2E tests
 
 ## 1. Problem and constraints
 
@@ -241,7 +241,7 @@ The CSP debt described in earlier revisions is closed: `middleware/security.js`
 declares only `'self'` (plus `data:` for images) and Swagger UI has its own
 scoped policy, so the browser loads no CDN assets.
 
-## 6. Testing: 205 cases, three layers
+## 6. Testing: 219 cases plus 4 browser E2E tests
 
 The suite uses `node:test` and `node:assert/strict`. There is no Jest, Vitest or
 Supertest runner dependency for the unit layer; Supertest is used only as an HTTP
@@ -249,16 +249,19 @@ driver.
 
 | Layer       | Location                    | Count | Database                 |
 | ----------- | --------------------------- | ----: | ------------------------ |
-| Unit        | `backend/test/unit/`        |   147 | None; fake pool          |
+| Unit        | `backend/test/unit/`        |   164 | None; fake pool          |
 | HTTP        | `backend/test/http.test.js` |    10 | None; in-process Express |
 | Integration | `backend/test/integration/` |    45 | Real PostgreSQL 16       |
 
-`npm test` reports **205 tests: 160 passing and 45 skipped** when
-`TEST_DATABASE_URL` is absent. The 160 passing count includes three support files
-that `node --test` counts as passing files even though they declare no cases; the
-real assertions are 147 unit + 10 HTTP. That distinction is documented in
-`docs/PRUEBAS.md` precisely because "160 tests" would otherwise overstate the unit
-suite. With `TEST_DATABASE_URL` against PostgreSQL 16 all 205 tests run and pass.
+`npm test` reports **219 tests: 174 passing and 45 skipped** when
+`TEST_DATABASE_URL` is absent. The 174 passing cases are real assertions (164 unit
++ 10 HTTP); the three support files (`fakePool.js`, `cliente.js`, `db.js`) declare
+no cases and the current runner does not count them. That distinction is documented
+in `docs/PRUEBAS.md` precisely because a runner-version change can alter the
+reported total without changing the real coverage. With `TEST_DATABASE_URL`
+against PostgreSQL 16 the 45 integration cases run too, for 219 tests. The browser
+suite adds **4 headless Edge tests** via `npm run test:e2e`; it stays outside
+`npm test` because CI does not require Edge, and it is documented in `docs/E2E.md`.
 
 ### 6.1 Making the database optional
 
@@ -290,10 +293,10 @@ message and the run stays green.
 - **Validation:** 47 schema tests cover email format, weak passwords, the 0–5 rating,
   status/genre/role catalogues, length limits, page/limit coercion, sort/order
   whitelists, `scope`, export/import schemas, and Spanish error messages.
-- **Services and controllers:** 51 tests cover bcrypt hashing, public projections
+- **Services and controllers:** 68 tests cover bcrypt hashing, public projections
   that never include the password hash, pagination, escaped search, ownership,
-  stats aggregation, transactional import, session regeneration, audit events and
-  error propagation.
+  stats aggregation, transactional import, controller responses and error mapping,
+  session regeneration, logout, audit events and error propagation.
 - **Middleware and environment:** 24 tests cover 401/403/next behaviour of
   `requireAuth`/`requireAdmin` with live PostgreSQL revalidation, `validate` with
   body/query/params, query replacement, the production error handler, and
@@ -301,6 +304,9 @@ message and the run stays green.
 - **Operational:** 10 tests cover `/api/ready` (200/503), `/api/metrics`
   authentication (including immediate rejection after a role downgrade) and
   content, and the OpenAPI contract between Express and the spec.
+- **Schema sync:** 4 tests compare `docker/initdb/01-schema.sql` with
+  `backend/database/database.sql` (tables, columns, constraints, indexes and the v3
+  contract) without a database.
 - **Security hardening:** 11 HTTP tests with a fake pool cover injection payloads
   in `sort`/`order`/`status`/`q`/`role`, mass assignment in registration and
   profile, prototype pollution, the 100 KB body cap and Helmet headers.
@@ -312,9 +318,11 @@ message and the run stays green.
   cross-user 404s, CRUD, pagination, search and stats against a real PostgreSQL,
   plus Helmet headers, CSRF, audit events and a 429 rate-limit case.
 
-Coverage with `c8` puts `backend/services` at 99.3 % lines and `backend/schemas`
-at 99.5 %; `npm run test:coverage` now enforces blocking thresholds
-(83 % lines/statements, 86.05 % branches, 68 % functions) so a regression fails the
+Coverage with `c8` puts `backend/services` at 99.3 % lines, `backend/schemas` at
+99.5 % and `backend/controllers` at 95.9 %; overall the database-free run reaches
+93.4 % lines and 91.8 % functions. `npm run test:coverage` enforces blocking
+thresholds (90 % lines/statements, 84 % branches, 90 % functions) and passes
+**without** `TEST_DATABASE_URL`, matching the CI test job; a regression fails the
 command instead of being a by-product of the report.
 
 ### 6.3 CI
@@ -327,7 +335,7 @@ tests from silently rotting.
 ## 7. Trade-offs and lessons
 
 1. **Layering pays for itself in tests, not in diagrams.** The fake pool and the
-   controller/service split are what make 150 database-free assertions possible. A
+   controller/service split are what make 174 database-free assertions possible. A
    controller that ran SQL would have forced every test to boot PostgreSQL.
 2. **Raw SQL is a design choice, not a shortcut.** Parameterized queries, whitelists
    and explicit ownership predicates are easier to audit than generated SQL. The
@@ -361,7 +369,8 @@ The order follows risk, not novelty:
 # From the repository root
 cd backend
 npm ci
-npm test                     # 205 tests, 45 skipped without a database
+npm test                     # 219 tests, 45 skipped without a database
+npm run test:e2e             # 4 browser E2E tests (headless Edge)
 npm run test:coverage        # c8 report with blocking thresholds
 npm run lint
 npm run format:check
