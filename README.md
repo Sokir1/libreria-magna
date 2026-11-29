@@ -1,95 +1,155 @@
-# Librería Magna · Biblioteca personal
+# Librería Magna · biblioteca personal
 
-![Node](https://img.shields.io/badge/Node.js-Express-3c873a?logo=nodedotjs&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-4169e1?logo=postgresql&logoColor=white)
-![Frontend](https://img.shields.io/badge/Frontend-HTML_CSS_JavaScript-b18445)
-![Checks](https://github.com/Sokir1/libreria-magna/actions/workflows/ci.yml/badge.svg)
+![Node.js 22](https://img.shields.io/badge/Node.js-22-3c873a?logo=nodedotjs&logoColor=white)
+![Express 4](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![CI](https://github.com/Sokir1/libreria-magna/actions/workflows/ci.yml/badge.svg)](https://github.com/Sokir1/libreria-magna/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Sokir1/libreria-magna/actions/workflows/codeql.yml/badge.svg)](https://github.com/Sokir1/libreria-magna/actions/workflows/codeql.yml)
 
-Una biblioteca personal para organizar libros, registrar el progreso de lectura y administrar usuarios. Interfaz de inspiración clásica con tema oscuro; backend separado en rutas, controladores y servicios.
+Aplicación web para llevar una biblioteca personal: catálogo con portadas, estados de lectura, valoraciones y notas, panel de administración y acceso con Google. Backend **Express + PostgreSQL** con arquitectura en capas, y un frontend **sin frameworks ni build** (HTML, CSS y JavaScript) con tema claro/oscuro.
 
-## Funcionalidades
+| Catálogo | Ficha del libro |
+| --- | --- |
+| ![Catálogo](docs/screenshots/catalogo-claro.png) | ![Detalle](docs/screenshots/detalle-claro.png) |
 
-- Registro e inicio de sesión; contraseñas con bcrypt.
-- Catálogo personal con libros, autores, géneros, notas y valoración.
-- Estados de lectura: por leer, leyendo, leído y abandonado.
-- Perfil de usuario y panel de administración.
-- Google OAuth opcional; el acceso tradicional funciona sin configurar Google.
+| Panel de administración | Tema oscuro |
+| --- | --- |
+| ![Panel](docs/screenshots/admin-claro.png) | ![Oscuro](docs/screenshots/catalogo-oscuro.png) |
 
-## Arquitectura
+## Qué resuelve
 
-```mermaid
-flowchart LR
-    UI[HTML / CSS / JavaScript] --> Express[Express y sesiones]
-    Express --> Controllers[Controladores]
-    Controllers --> Services[Servicios]
-    Services --> DB[(PostgreSQL)]
+- **Catálogo personal** con título, autor, género, portada, notas y valoración de 0 a 5.
+- **Seguimiento de lectura** en cuatro estados: por leer, leyendo, leído y abandonado.
+- **Búsqueda y filtros** con paginación del lado del servidor.
+- **Panel de administración** para gestionar usuarios y roles, y ver el catálogo de todos.
+- **Cuenta propia** con perfil, cambio de contraseña y aviso de sesión expirada.
+- **Acceso con Google** opcional, sin romper el acceso por correo y contraseña.
+- **Datos de demostración** listos para probar: 3 usuarios y 30 libros.
+
+## Arranque rápido con Docker
+
+```powershell
+Copy-Item .env.example .env      # completá SESSION_SECRET y POSTGRES_PASSWORD
+docker compose up -d --build --wait
+docker compose exec app node database/seed.js
 ```
 
-## Instalación
+Abrí **http://localhost:3000** y entrá con las cuentas de demostración de tu `.env`
+(`SEED_ADMIN_EMAIL` / `SEED_DEMO_PASSWORD`). Guía completa: [docs/DOCKER.md](docs/DOCKER.md).
 
-Requisitos: **Node.js 22**, npm y PostgreSQL. El nombre interno de la base `libreria_pablito` se conserva para compatibilidad con la versión académica.
+## Arranque manual
+
+Requisitos: **Node.js 22**, npm y PostgreSQL 16. El nombre interno de la base
+`libreria_pablito` se conserva por compatibilidad.
 
 ```powershell
 cd backend
 npm ci
-Copy-Item .env.example .env
-```
-
-Edita `.env`: configura la conexión y reemplaza `SESSION_SECRET` por un valor aleatorio de al menos 32 caracteres. Puedes generar uno con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
-
-```powershell
+Copy-Item .env.example .env      # SESSION_SECRET de 32+ caracteres y conexión a PostgreSQL
 createdb -U postgres libreria_pablito
 psql -U postgres -d libreria_pablito -f database/database.sql
 npm run seed
 npm start
 ```
 
-Abre **http://localhost:3000**. Para crear el administrador, configura `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` (al menos 12 caracteres) en tu `.env` antes de `npm run seed`. El script no muestra la contraseña ni modifica cuentas existentes. Los lectores pueden registrarse desde la interfaz; no hay contraseñas predeterminadas.
+## API
 
-Para Google, configura `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y el callback `http://localhost:3000/api/auth/google/callback` en tu consola de Google.
-
-## Ejecutar con Docker
-
-Requisitos: Docker con Compose v2. Desde la raíz del repositorio:
+Documentación navegable en **http://localhost:3000/api/docs** (Swagger UI) y
+referencia en Markdown en [docs/API.md](docs/API.md). Hay 20 operaciones
+documentadas en [docs/openapi.yaml](docs/openapi.yaml).
 
 ```powershell
-Copy-Item .env.example .env
-docker compose up -d --build --wait
-docker compose exec app node database/seed.js
+curl http://localhost:3000/api/health
+curl -c cookies.txt http://localhost:3000/api/csrf-token
+curl -b cookies.txt -H "x-csrf-token: <token>" -H "Content-Type: application/json" `
+     -d '{"email":"demo_lectora@example.com","password":"..."}' `
+     http://localhost:3000/api/auth/login
+curl -b cookies.txt "http://localhost:3000/api/books?page=1&limit=5"
 ```
 
-Abre **http://localhost:3000** e inicia sesión con las credenciales demo de tu `.env`. La guía completa (variables, puertos, logs, acceso a PostgreSQL y reinicio) está en [docs/DOCKER.md](docs/DOCKER.md).
+Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
+(el frontend lo hace automáticamente en `frontend/js/api.js`).
 
-## Datos de demostración
-
-Además del administrador configurado en `.env`, `npm run seed` crea dos cuentas
-lectoras (`demo_lectora@example.com` y `demo_lector@example.com`) y 30 libros
-repartidos entre las tres. Es idempotente, nunca modifica cuentas existentes y
-acepta `--reset-demo` para volver a sembrar solo los datos demo. Guía completa,
-credenciales y forma de extenderlo: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md).
-
-## Verificaciones
+## Pruebas y calidad
 
 ```powershell
 cd backend
-npm test
+npm test                  # 103 pruebas unitarias + 26 de integración (se saltan sin base)
+npm run test:coverage     # cobertura con c8 (services 100 %, schemas 99 %, middleware 91 %)
+npm run lint              # ESLint 9 (flat config)
+npm run format:check      # Prettier
 ```
 
-Pruebas HTTP de salud, páginas y recursos estáticos, autenticación requerida, validación de registro y ausencia de CORS abierto. No requieren PostgreSQL; los flujos completos de registro, login y CRUD necesitan una base configurada.
+Para correr la integración contra un PostgreSQL real:
+
+```powershell
+docker run -d --name lib-it -e POSTGRES_PASSWORD=test -e POSTGRES_DB=libreria_it -p 55433:5432 postgres:16-alpine
+$env:TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55433/libreria_it'
+npm run test:integration
+```
+
+El CI corre lint, matriz de Node 22/24 con cobertura, integración con PostgreSQL
+y la construcción de la imagen Docker. CodeQL analiza el código en cada push.
+
+## Seguridad
+
+- Cabeceras con **helmet** y CSP explícita, sin `X-Powered-By`.
+- **CSRF** double-submit (`lm.csrf` + `x-csrf-token`) y **límites de intentos** por ruta.
+- Contraseñas con **bcrypt** y validación de entrada con **zod** en cada endpoint.
+- Sesión en **PostgreSQL** (`connect-pg-simple`), cookie `httpOnly` y `sameSite=lax`.
+- Autorización por propietario en libros (un libro ajeno responde 404) y rutas de admin protegidas.
+- Logs estructurados con `pino` y un `requestId` por petición.
+
+Detalle y modelo de amenazas: [SECURITY.md](SECURITY.md) y [docs/OPERACION.md](docs/OPERACION.md).
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    UI["HTML + CSS + JS<br/>frontend/"] --> EX["Express<br/>app.js"]
+    EX --> RT["routes/"]
+    RT --> CT["controllers/"]
+    CT --> SV["services/"]
+    SV --> PG[(PostgreSQL)]
+    EX --> MW["middleware/<br/>sesión · CSRF · límites · validación"]
+```
+
+Regla de dependencia: `routes → controllers → services → db`. Los controladores
+no escriben SQL y los servicios no conocen `req`/`res`.
+
+Más detalle: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), diagramas de secuencia,
+ERD y las decisiones en [docs/adr/](docs/adr).
 
 ## Estructura
 
 | Ruta | Responsabilidad |
 | --- | --- |
 | `backend/routes` | Endpoints y autorización |
-| `backend/controllers` | Peticiones y respuestas |
-| `backend/services` | Operaciones de negocio |
-| `backend/config` | PostgreSQL y Passport |
-| `backend/database` | Esquema y datos demo |
-| `frontend` | Páginas, estilos y recursos visuales |
+| `backend/controllers` | Peticiones, respuestas y códigos de estado |
+| `backend/services` | Reglas de negocio y SQL |
+| `backend/schemas` | Validación con zod |
+| `backend/middleware` | Sesión, CSRF, límites, validación, errores |
+| `backend/database` | Esquema, migraciones y datos demo |
+| `frontend/` | 9 páginas, sistema de diseño y cliente API |
+| `docs/` | Arquitectura, ADRs, API, Docker, pruebas y operación |
 
-## Alcance
+## Datos de demostración
 
-Proyecto académico para demostración local. Usa el almacenamiento de sesiones en memoria de Express; un despliegue real requiere un almacén persistente, HTTPS, protección CSRF y límites de intentos de acceso. Las imágenes conservan los recursos originales del proyecto; revisa su procedencia antes de una explotación comercial.
+`npm run seed` crea el administrador configurado en `.env`, dos lectores
+(`demo_lectora@example.com`, `demo_lector@example.com`) y 30 libros repartidos.
+Es idempotente, nunca modifica cuentas existentes y acepta `--reset-demo` para
+volver a sembrar solo lo demo. Detalle: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md).
 
-Autor del repositorio: [Sokir1](https://github.com/Sokir1).
+## Alcance y deuda técnica
+
+- Las portadas aceptan URL externa; no hay subida de archivos.
+- Los recursos de terceros (Bootstrap, Chart.js, jsPDF, Google Fonts) se cargan
+  por CDN y la CSP los permite explícitamente; vendorizarlos permitiría una CSP
+  más estricta.
+- No hay cola de trabajos ni envío de correos: la recuperación de contraseña no
+  está implementada.
+- Las imágenes de arte clásico conservan su procedencia; revisá su licencia
+  antes de un uso comercial.
+
+Autor: [Sokir1](https://github.com/Sokir1).
