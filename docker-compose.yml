@@ -41,6 +41,14 @@ services:
       DB_USER: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en el archivo .env}
       SESSION_SECRET: ${SESSION_SECRET:?Define SESSION_SECRET en el archivo .env}
+      # La semilla corre dentro de este contenedor (`docker compose exec app
+      # node database/seed.js`), por eso necesita las mismas variables que .env.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-true}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     restart: unless-stopped
     healthcheck:
       # Reutiliza el mismo chequeo definido en backend/Dockerfile.
