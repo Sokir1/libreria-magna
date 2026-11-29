@@ -39,6 +39,7 @@ abrir el puerto. Si algo falta, el proceso no arranca y muestra qué variable re
 | `DB_NAME` | No | `libreria_pablito` | Nombre de la base. |
 | `GOOGLE_CLIENT_ID` | No | — | Cliente OAuth de Google. Debe configurarse junto con el secreto. |
 | `GOOGLE_CLIENT_SECRET` | No | — | Secreto OAuth de Google. Debe configurarse junto con el ID. |
+| `METRICS_TOKEN` | No | — | Si se define, `/api/metrics` acepta `Authorization: Bearer <token>` además de una sesión `admin`. |
 
 Notas:
 
@@ -202,7 +203,7 @@ Get-Content backend\server.log | Select-String 'e2ee0e07-07a5-448f-bb7c-a66e5dac
 $env:LOG_LEVEL = 'debug'; npm start
 ```
 
-## 8. Healthcheck
+## 8. Healthcheck, readiness y métricas
 
 ```powershell
 curl.exe -i http://localhost:3000/api/health
@@ -210,10 +211,15 @@ curl.exe -i http://localhost:3000/api/health
 # { "status": "ok" }
 ```
 
-El endpoint es intencionalmente liviano: no consulta la base. Para un chequeo de
-disponibilidad de PostgreSQL, el orquestador debe usar una consulta propia o el
-monitoreo del servidor de base de datos. En Docker/Kubernetes usá
-`GET /api/health` como liveness y readiness básico.
+`/api/health` es intencionalmente liviano: no consulta la base y sirve como
+liveness para Docker/Kubernetes. Para readiness usá `GET /api/ready`, que ejecuta
+`SELECT 1` y responde `200` con `{ "status": "ready", "database": "up" }` o `503`
+con `{ "status": "not_ready", "database": "down" }`.
+
+`GET /api/metrics` expone métricas Prometheus (uptime, RSS, contador e histograma
+HTTP) y requiere una sesión `admin` o el token `METRICS_TOKEN`. El detalle de
+ambos endpoints, del formato y del benchmark está en
+[RENDIMIENTO.md](RENDIMIENTO.md).
 
 ## 9. Apagado limpio
 

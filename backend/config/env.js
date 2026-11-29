@@ -146,6 +146,9 @@ const esquemaEntorno = z
     GOOGLE_CLIENT_SECRET: opcional(
       z.string().trim().min(1, 'no puede estar vacía').optional(),
     ),
+    METRICS_TOKEN: opcional(
+      z.string().trim().min(1, 'no puede estar vacía').optional(),
+    ),
   })
   .superRefine((valores, ctx) => {
     const tieneId = Boolean(valores.GOOGLE_CLIENT_ID);
@@ -190,6 +193,7 @@ const resultado = esquemaEntorno.safeParse({
   DB_NAME: process.env.DB_NAME,
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+  METRICS_TOKEN: process.env.METRICS_TOKEN,
 });
 
 function construirMensajeDeError(errorZod) {
@@ -252,6 +256,7 @@ const config = congelarProfundo({
     clientSecret: valores.GOOGLE_CLIENT_SECRET || null,
     enabled: Boolean(valores.GOOGLE_CLIENT_ID && valores.GOOGLE_CLIENT_SECRET),
   },
+  metricsToken: valores.METRICS_TOKEN || null,
   csrf: {
     cookieName: 'lm.csrf',
     headerName: 'x-csrf-token',

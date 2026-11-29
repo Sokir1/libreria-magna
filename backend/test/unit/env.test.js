@@ -31,6 +31,7 @@ const VARIABLES_DE_ENTORNO = [
   'DB_NAME',
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
+  'METRICS_TOKEN',
 ];
 
 after(() => {

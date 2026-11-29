@@ -16,13 +16,13 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 pruebas de integración se omiten y el resultado sigue en verde:
 
 ```text
-ℹ tests 129
-ℹ pass 103
+ℹ tests 138
+ℹ pass 112
 ℹ fail 0
 ℹ skipped 26
 ```
 
-Los 103 casos que pasan son 100 pruebas reales (95 unitarias + 5 HTTP) y 3
+Los 112 casos que pasan son 109 pruebas reales (104 unitarias + 5 HTTP) y 3
 archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
 `test/support/db.js`) que `node --test` contabiliza como archivos aprobados aunque
 no declaren casos propios.
@@ -41,6 +41,8 @@ manejador de errores en producción arrancan procesos hijos aislados.
 | `test/unit/authService.test.js` | 12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
 | `test/unit/middleware.test.js` | 16 | `requireAuth`/`requireAdmin` (401/403/next), `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
 | `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
+| `test/unit/opsRoutes.test.js` | 7 | `/api/ready` con pool falso (200/503), autorización de `/api/metrics` por sesión admin o `METRICS_TOKEN`, y contenido de contadores e histogramas por ruta y estado. |
+| `test/unit/openapiContract.test.js` | 2 | Toda operación de `docs/openapi.yaml` existe en Express y toda ruta de la API está documentada, con excepciones explícitas para Swagger UI y los endpoints operativos pendientes de la ola 2. |
 | `test/http.test.js` | 5 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base y ausencia de CORS para orígenes arbitrarios. |
 | `test/helpers/fakePool.js` | — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`. |
 
@@ -102,13 +104,15 @@ pool.reset(); // limpia llamadas, cola y handler
 
 ## 5. Cobertura
 
-Comando y salida tomados de `npm run test:coverage` (c8, Node 24):
+Comando y salida tomados de `npm run test:coverage` (c8, Node 24), con umbrales
+bloqueantes:
 
 ```text
 services/   líneas 100.00 %   ramas 98.66 %   funciones 100.00 %
 schemas/    líneas  99.41 %   ramas 91.66 %   funciones 100.00 %
 middleware/ líneas  91.00 %   ramas 92.50 %   funciones  70.00 %
-global      líneas  81.85 %   ramas 86.03 %   funciones  63.63 %
+lib/        líneas  95.04 %   ramas 80.39 %   funciones  94.11 %
+global      líneas  83.69 %   ramas 86.92 %   funciones  68.62 %
 ```
 
 | Directorio / archivo | % Líneas | % Ramas | % Funciones |
@@ -130,13 +134,19 @@ global      líneas  81.85 %   ramas 86.03 %   funciones  63.63 %
 | `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
 | `middleware/csrf.js` | 68.65 | 66.66 | 20.00 |
 | `middleware/notFound.js` | 53.84 | 100.00 | 0.00 |
+| `lib/` | 95.04 | 80.39 | 94.11 |
+| `lib/metrics.js` | 98.81 | 83.78 | 100.00 |
+| `routes/opsRoutes.js` | 100.00 | 100.00 | 100.00 |
 
-El objetivo de **≥ 70 % de líneas** en `services/`, `schemas/` y `middleware/` se
-cumple: 100 %, 99.41 % y 91 % respectivamente. `csrf.js` y `notFound.js` tienen
-cobertura de líneas baja porque su comportamiento depende de una petición HTTP
-real (cookies, cabecera CSRF, 404 de Express); se ejercitan en la suite de
-integración. `npm run test:coverage` no define umbral bloqueante: c8 informa y no
-falla por cobertura.
+`npm run test:coverage` usa `c8 --check-coverage` y falla si no se alcanzan
+**83 % de líneas y sentencias, 86,05 % de ramas y 68 % de funciones**. Son
+umbrales por encima del baseline medido antes de este cambio (81,85 % de líneas y
+sentencias, 86,03 % de ramas y 63,63 % de funciones), de modo que una regresión
+de cobertura rompe la verificación. El objetivo original de **≥ 70 % de líneas**
+en `services/`, `schemas/` y `middleware/` se sigue cumpliendo: 100 %, 99,41 % y
+91 % respectivamente. `csrf.js` y `notFound.js` tienen cobertura de líneas baja
+porque su comportamiento depende de una petición HTTP real (cookies, cabecera
+CSRF, 404 de Express); se ejercitan en la suite de integración.
 
 ## 6. Qué cubre la suite de integración
 
@@ -154,7 +164,9 @@ Quedan fuera de la automatización:
 - Pruebas E2E de navegador mantenidas en el repositorio; la captura de Swagger se
   genera con `tools/captura-api.mjs` contra una instancia real, pero no forma
   parte de `npm test`.
-- Rendimiento y carga.
+- Rendimiento y carga: el micro-benchmark manual de
+  [RENDIMIENTO.md](RENDIMIENTO.md) no se ejecuta en `npm test`; sirve para
+  comparaciones locales antes/después de un cambio.
 
 ## 7. Verificación de enlaces
 
