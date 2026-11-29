@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Librería Magna">
+  <rect width="64" height="64" rx="12" fill="#2a1a10"/>
+  <circle cx="32" cy="32" r="24" fill="none" stroke="#d8b493" stroke-opacity="0.55"/>
+  <text x="32" y="39" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-weight="700" letter-spacing="1" fill="#f8edda">LM</text>
+  <path d="M18 49h28" stroke="#d8b493" stroke-opacity="0.45"/>
+</svg>

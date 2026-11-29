@@ -1,491 +1,789 @@
-// ============================================================
-// books.js
-// CRUD de libros: listar, crear, editar, eliminar, buscar, filtrar
-// Funciona en: dashboard.html, items.html, create-item.html, edit-item.html
-// ============================================================
+/* ============================================================
+   books.js — Dashboard, catálogo y formularios de libros
+   Estados de carga, búsqueda cancelable, filtros, paginación,
+   confirmaciones y vista previa de portada.
+   ============================================================ */
+(function () {
+  'use strict';
 
-// ---------- DASHBOARD (dashboard.html) ----------
-const statsContainer = document.getElementById('stats-container');
-if (statsContainer) {
-  (async () => {
-    const user = await requireSession();
-    if (!user) return;
+  const TAMANOS_PAGINA = [6, 8, 12];
+  const TAMANO_POR_DEFECTO = 8;
+  const ESTADOS = new Set(['por_leer', 'leyendo', 'leido', 'abandonado']);
 
+  function tamanoPaginaPreferido() {
     try {
-      // Cargar estadísticas
-      const statsData = await apiFetch('/books/stats');
-      const s = statsData.stats;
-      document.getElementById('stat-total').textContent = s.total;
-      document.getElementById('stat-leidos').textContent = s.leidos;
-      document.getElementById('stat-leyendo').textContent = s.leyendo;
-      document.getElementById('stat-rating').textContent = s.promedio_rating > 0 ? `⭐ ${s.promedio_rating}` : '-';
-
-      // Cargar libros completos
-      const booksData = await apiFetch('/books');
-      const books = booksData.books;
-
-      if (books.length === 0) return;
-
-      const noMsg = document.getElementById('no-books-msg');
-      if (noMsg) noMsg.style.display = 'none';
-
-      // ---------- MEJORA 1: Gráficos Chart.js ----------
-      renderCharts(s, books);
-
-      // ---------- MEJORA 2: Libro del día ----------
-      renderBookOfDay(books);
-
-      // Últimos libros
-      const recentContainer = document.getElementById('recent-books');
-      recentContainer.innerHTML = books.slice(0, 6).map(book => `
-        <div class="col-md-4 col-sm-6">
-          <div class="card book-card h-100">
-            ${portadaHTML(book.cover_url, book.title)}
-            <div class="card-body">
-              <h6 class="card-title mb-1">${escapeHTML(book.title)}</h6>
-              <p class="text-suave small mb-1">${escapeHTML(book.author)}</p>
-              ${badgeDeEstado(book.status)}
-              <div class="mt-1">${estrellasHTML(book.rating)}</div>
-            </div>
-          </div>
-        </div>
-      `).join('');
-    } catch (err) {
-      showAlert(err.message, 'danger');
+      const valor = Number(localStorage.getItem('librosPorPagina'));
+      if (TAMANOS_PAGINA.includes(valor)) return valor;
+    } catch {
+      /* Sin almacenamiento: se usa el tamaño por defecto. */
     }
-  })();
-}
-
-// ---------- MEJORA 1: Gráficos con Chart.js ----------
-function renderCharts(stats, books) {
-  const statusCanvas = document.getElementById('chart-status');
-  const ratingCanvas = document.getElementById('chart-rating');
-
-  if (!statusCanvas || !ratingCanvas) return;
-
-  // Verificar que Chart.js esté cargado
-  if (typeof Chart === 'undefined') {
-    console.warn('Chart.js no cargado');
-    return;
+    return TAMANO_POR_DEFECTO;
   }
 
-  // Gráfico de torta - Estado de lectura
-  new Chart(statusCanvas, {
-    type: 'doughnut',
-    data: {
-      labels: ['Por leer', 'Leyendo', 'Leídos', 'Abandonados'],
-      datasets: [{
-        data: [
-          stats.por_leer || 0,
-          stats.leyendo || 0,
-          stats.leidos || 0,
-          (stats.total - stats.por_leer - stats.leyendo - stats.leidos) || 0
-        ],
-        backgroundColor: ['#1565C0', '#F57F17', '#2E7D32', '#C62828'],
-        borderColor: '#FFF8F0',
-        borderWidth: 2,
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { color: '#2D1810', font: { family: 'Cormorant Garamond, serif', size: 14 } }
-        }
-      }
-    }
-  });
-
-  // Gráfico de barras - Calificaciones
-  const ratings = {1:0, 2:0, 3:0, 4:0, 5:0};
-  books.forEach(b => { if (b.rating > 0 && b.rating <= 5) ratings[b.rating]++; });
-
-  new Chart(ratingCanvas, {
-    type: 'bar',
-    data: {
-      labels: ['★1', '★2', '★3', '★4', '★5'],
-      datasets: [{
-        label: 'Libros',
-        data: [ratings[1], ratings[2], ratings[3], ratings[4], ratings[5]],
-        backgroundColor: ['#C62828', '#F57F17', '#FBC02D', '#388E3C', '#1565C0'],
-        borderRadius: 6,
-      }]
-    },
-    options: {
-      responsive: true,
-      scales: {
-        y: {
-          beginAtZero: true,
-          ticks: { stepSize: 1, color: '#7A6252' },
-          grid: { color: 'rgba(0,0,0,0.05)' }
-        },
-        x: {
-          ticks: { color: '#2D1810', font: { family: 'Cormorant Garamond, serif', size: 13 } }
-        }
-      },
-      plugins: {
-        legend: { display: false }
-      }
-    }
-  });
-}
-
-// ---------- MEJORA 2: Libro del día (recomendación aleatoria) ----------
-function renderBookOfDay(books) {
-  const section = document.getElementById('book-of-day-section');
-  const content = document.getElementById('book-of-day-content');
-  if (!section || !content) return;
-
-  // Si hay menos de 3 libros, no mostrar
-  if (books.length < 1) return;
-  section.style.display = 'block';
-
-  // Estadística: que libro tiene mejor rating o seleccionar aleatorio
-  const mejorValorado = [...books].sort((a, b) => (b.rating || 0) - (a.rating || 0))[0];
-  const randomBook = books[Math.floor(Math.random() * books.length)];
-
-  // Usar el día como seed para que sea consistente
-  const today = new Date().toDateString();
-  let seed = 0;
-  for (let i = 0; i < today.length; i++) seed += today.charCodeAt(i);
-  const bookOfDay = books[seed % books.length] || randomBook;
-
-  const colorEstrella = bookOfDay.rating >= 4 ? '#2E7D32' :
-                         bookOfDay.rating >= 2 ? '#F57F17' : '#C62828';
-
-  content.innerHTML = `
-    <div class="row align-items-center">
-      <div class="col-md-3">
-        <div style="font-size:5rem; opacity:0.8;">📖</div>
-      </div>
-      <div class="col-md-9 text-start">
-        <h4 class="mb-1" style="font-family:'Cormorant Garamond',serif; font-weight:700;">
-          "${escapeHTML(bookOfDay.title)}"
-        </h4>
-        <p class="mb-2" style="font-size:1.1rem; color:var(--color-texto-suave);">
-          ${escapeHTML(bookOfDay.author)}
-        </p>
-        <div class="mb-2">
-          ${badgeDeEstado(bookOfDay.status)}
-          <span class="ms-2">${estrellasHTML(bookOfDay.rating)}</span>
-        </div>
-        <p class="small mb-0">
-          <strong>Género:</strong> ${escapeHTML(bookOfDay.genre || 'General')}
-          ${bookOfDay.notes ? `&nbsp;|&nbsp; <em>"${escapeHTML(bookOfDay.notes.substring(0,100))}"</em>` : ''}
-        </p>
-      </div>
-    </div>
-  `;
-}
-
-// ---------- LISTADO DE LIBROS (items.html) ----------
-const booksContainer = document.getElementById('books-container');
-if (booksContainer && !statsContainer) {
-  let todosLosLibros = [];
-  let filtroActual = 'todos';
-  let usuarioActual = null;
-
-  (async () => {
-    usuarioActual = await requireSession();
-    if (!usuarioActual) return;
-
-    // Mostrar toggle admin si corresponde
-    if (usuarioActual.role === 'admin') {
-      document.getElementById('admin-toggle').style.display = 'block';
-      document.getElementById('check-todos').addEventListener('change', cargarLibros);
-    }
-
-    // Establecer fondo inicial (Todos = Creacion de Adan)
-    const firstBtn = document.querySelector('.filtros .btn[data-filter="todos"]');
-    if (firstBtn && firstBtn.dataset.bg) {
-      document.body.style.setProperty('--page-bg', `url('${firstBtn.dataset.bg}')`);
-    }
-
-    await cargarLibros();
-  })();
-
-  async function cargarLibros() {
-    const loadingMsg = document.getElementById('loading-msg');
-
-    try {
-      const all = usuarioActual.role === 'admin' && document.getElementById('check-todos')?.checked;
-      const data = await apiFetch('/books' + (all ? '?all=true' : ''));
-      todosLosLibros = data.books;
-      renderLibros();
-    } catch (err) {
-      showAlert(err.message, 'danger');
-    } finally {
-      if (loadingMsg) loadingMsg.remove();
-    }
+  function texto(valor, alternativo = '') {
+    const limpio = String(valor ?? '').trim();
+    return limpio || alternativo;
   }
 
-  function renderLibros(libros = null) {
-    const list = libros || (filtroActual === 'todos'
-      ? todosLosLibros
-      : todosLosLibros.filter(b => b.status === filtroActual));
+  function recortar(valor, maximo) {
+    const limpio = String(valor ?? '').trim();
+    if (limpio.length <= maximo) return limpio;
+    return `${limpio.slice(0, maximo).trimEnd()}…`;
+  }
 
-    if (list.length === 0) {
-      booksContainer.innerHTML = `
-        <div class="col-12 text-center py-5 text-suave">
-          <p style="font-size:3rem;">📭</p>
-          <p>No hay libros${filtroActual !== 'todos' ? ' con este filtro' : ''}.</p>
-          <a href="create-item.html" class="btn btn-primary">Agregar libro</a>
-        </div>`;
+  function esAbortado(error, controlador) {
+    return error?.name === 'AbortError' || controlador?.signal?.aborted === true;
+  }
+
+  function libroCard(libro, opciones = {}) {
+    const id = libro?.id;
+    const titulo = texto(libro?.title, 'Libro sin título');
+    const autor = texto(libro?.author, 'Autor desconocido');
+    const genero = texto(libro?.genre, 'General');
+    const notas = texto(libro?.notes);
+    const propietario = opciones.mostrarPropietario ? texto(libro?.owner_name) : '';
+    const enlace = id !== undefined && id !== null
+      ? `edit-item.html?id=${encodeURIComponent(id)}`
+      : 'items.html';
+
+    const acciones = opciones.acciones
+      ? (
+          '<div class="libro__acciones">' +
+          `<a class="boton-icono boton-icono--sobre" href="${enlace}" aria-label="Editar ${ui.escapeHTML(titulo)}" title="Editar libro">` +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
+          '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>' +
+          '</svg></a>' +
+          `<button class="boton-icono boton-icono--sobre boton-icono--peligro" type="button" data-accion="eliminar" data-id="${ui.escapeHTML(id)}" aria-label="Eliminar ${ui.escapeHTML(titulo)}" title="Eliminar libro">` +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
+          '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>' +
+          '</svg></button>' +
+          '</div>'
+        )
+      : '';
+
+    return (
+      '<article class="libro" data-id="' + ui.escapeHTML(id) + '">' +
+      main.portadaHTML(libro) +
+      acciones +
+      '<div class="libro__cuerpo">' +
+      `<h3 class="libro__titulo"><a href="${enlace}">${ui.escapeHTML(titulo)}</a></h3>` +
+      `<p class="libro__autor">${ui.escapeHTML(autor)}</p>` +
+      `<p class="libro__genero">${ui.escapeHTML(genero)}</p>` +
+      '<div class="libro__meta">' +
+      ui.badgeEstado(libro?.status) +
+      '<span class="libro__rating">' + ui.formatearRating(libro?.rating) + '</span>' +
+      '</div>' +
+      (notas ? `<p class="libro__notas">“${ui.escapeHTML(recortar(notas, 90))}”</p>` : '') +
+      (propietario ? `<p class="libro__propietario">${ui.escapeHTML(propietario)}</p>` : '') +
+      '</div></article>'
+    );
+  }
+
+  /* ============================================================
+     DASHBOARD
+     ============================================================ */
+  function iniciarDashboard() {
+    const statsContainer = document.getElementById('stats-container');
+    if (!statsContainer) return;
+
+    requireSession().then(async (usuario) => {
+      if (!usuario) return;
+      const errorEl = document.getElementById('dashboard-error');
+      const graficos = document.getElementById('charts-section');
+
+      try {
+        const [respuestaStats, respuestaLibros] = await Promise.all([
+          api.get('/books/stats'),
+          api.get('/books'),
+        ]);
+        const stats = respuestaStats?.stats || {};
+        const libros = main.normalizarLista(respuestaLibros);
+
+        document.getElementById('stat-total').textContent = Number(stats.total) || 0;
+        document.getElementById('stat-leidos').textContent = Number(stats.leidos) || 0;
+        document.getElementById('stat-leyendo').textContent = Number(stats.leyendo) || 0;
+        const promedio = Number(stats.promedio_rating);
+        document.getElementById('stat-rating').textContent =
+          Number.isFinite(promedio) && promedio > 0
+            ? promedio.toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+            : '—';
+
+        renderGraficos(stats, libros);
+        renderLibroDelDia(libros);
+        renderRecientes(libros);
+        if (graficos) graficos.hidden = libros.length === 0;
+      } catch (error) {
+        ui.mostrarAlerta(errorEl, error?.message || 'No se pudo cargar tu biblioteca.');
+        ui.toast(error?.message || 'No se pudo cargar tu biblioteca.', 'error');
+        const recientes = document.getElementById('recent-books');
+        if (recientes) {
+          recientes.innerHTML = ui.emptyState({
+            titulo: 'No se pudo cargar tu biblioteca',
+            mensaje: 'Revisa tu conexión e intenta recargar la página.',
+          });
+        }
+      } finally {
+        ui.cargandoRegion(statsContainer, false);
+      }
+    });
+  }
+
+  function barrasHTML(items) {
+    const maximo = Math.max(1, ...items.map((item) => Number(item.valor) || 0));
+    return (
+      '<ul class="grafico-barras__lista">' +
+      items
+        .map((item) => {
+          const valor = Number(item.valor) || 0;
+          const porcentaje = Math.max(0, Math.min(100, (valor / maximo) * 100));
+          return (
+            '<li class="grafico-barras__fila">' +
+            `<span class="grafico-barras__etiqueta">${ui.escapeHTML(item.etiqueta)}</span>` +
+            '<span class="grafico-barras__pista" aria-hidden="true">' +
+            `<span class="grafico-barras__relleno grafico-barras__relleno--${item.variante || 'neutro'}" style="--valor: ${porcentaje.toFixed(1)}%"></span>` +
+            '</span>' +
+            `<span class="grafico-barras__valor">${valor}</span>` +
+            '</li>'
+          );
+        })
+        .join('') +
+      '</ul>'
+    );
+  }
+
+  function renderGraficos(stats, libros) {
+    const estados = document.getElementById('chart-status');
+    const ratings = document.getElementById('chart-rating');
+    if (!estados || !ratings) return;
+
+    const total = Number(stats.total) || 0;
+    const porLeer = Number(stats.por_leer) || 0;
+    const leyendo = Number(stats.leyendo) || 0;
+    const leidos = Number(stats.leidos) || 0;
+    const abandonados = Math.max(0, total - porLeer - leyendo - leidos);
+
+    estados.innerHTML = total
+      ? barrasHTML([
+          { etiqueta: 'Por leer', valor: porLeer, variante: 'info' },
+          { etiqueta: 'Leyendo', valor: leyendo, variante: 'advertencia' },
+          { etiqueta: 'Leídos', valor: leidos, variante: 'exito' },
+          { etiqueta: 'Abandonados', valor: abandonados, variante: 'peligro' },
+        ])
+      : '<p class="grafico-barras__vacio">Aún no hay libros para graficar.</p>';
+
+    const conteo = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    libros.forEach((libro) => {
+      const valor = Math.round(Number(libro?.rating));
+      if (valor >= 1 && valor <= 5) conteo[valor] += 1;
+    });
+    const hayCalificaciones = Object.values(conteo).some((valor) => valor > 0);
+
+    ratings.innerHTML = hayCalificaciones
+      ? barrasHTML(
+          [1, 2, 3, 4, 5].map((estrellas) => ({
+            etiqueta: `${estrellas} ${estrellas === 1 ? 'estrella' : 'estrellas'}`,
+            valor: conteo[estrellas],
+            variante: 'rating',
+          }))
+        )
+      : '<p class="grafico-barras__vacio">Todavía no hay calificaciones registradas.</p>';
+  }
+
+  function renderLibroDelDia(libros) {
+    const seccion = document.getElementById('book-of-day-section');
+    const contenido = document.getElementById('book-of-day-content');
+    if (!seccion || !contenido) return;
+
+    if (!libros.length) {
+      seccion.hidden = true;
       return;
     }
 
-    booksContainer.innerHTML = list.map(book => `
-      <div class="col-md-4 col-sm-6">
-        <div class="card book-card h-100">
-          ${portadaHTML(book.cover_url, book.title)}
-          <div class="book-actions">
-            <a href="edit-item.html?id=${book.id}" class="btn btn-sm btn-warning">✏️</a>
-            <button class="btn btn-sm btn-danger" onclick="eliminarLibro(${book.id})">🗑️</button>
-          </div>
-          <div class="card-body">
-            <h6 class="card-title mb-1">${escapeHTML(book.title)}</h6>
-            <p class="text-suave small mb-1">${escapeHTML(book.author)}</p>
-            <p class="text-suave small mb-1">${escapeHTML(book.genre)}</p>
-            ${badgeDeEstado(book.status)}
-            <div class="mt-1">${estrellasHTML(book.rating)}</div>
-            ${book.notes ? `<p class="text-suave small mt-2 mb-0" style="font-style:italic;">"${escapeHTML(book.notes.substring(0, 80))}${book.notes.length > 80 ? '...' : ''}"</p>` : ''}
-            ${book.owner_name ? `<p class="text-suave small mt-1 mb-0">👤 ${escapeHTML(book.owner_name)}</p>` : ''}
-          </div>
-        </div>
-      </div>
-    `).join('');
+    const hoy = new Date();
+    const semilla = hoy.getFullYear() * 372 + (hoy.getMonth() + 1) * 31 + hoy.getDate();
+    const libro = libros[semilla % libros.length];
+    const titulo = texto(libro.title, 'Libro sin título');
+    const autor = texto(libro.author, 'Autor desconocido');
+    const notas = texto(libro.notes);
+
+    contenido.innerHTML =
+      '<article class="libro-dia">' +
+      main.portadaHTML(libro) +
+      '<div class="libro-dia__cuerpo">' +
+      '<p class="libro-dia__sobrelinea">Una lectura para hoy</p>' +
+      `<h3 class="libro-dia__titulo"><a href="edit-item.html?id=${encodeURIComponent(libro.id)}">${ui.escapeHTML(titulo)}</a></h3>` +
+      `<p class="libro-dia__autor">${ui.escapeHTML(autor)}</p>` +
+      '<div class="libro-dia__meta">' +
+      ui.badgeEstado(libro.status) +
+      ui.formatearRating(libro.rating, { mostrarNumero: true }) +
+      '</div>' +
+      (notas ? `<p class="libro-dia__notas">“${ui.escapeHTML(recortar(notas, 220))}”</p>` : '') +
+      '<a class="boton boton--fantasma boton--chico" href="edit-item.html?id=' +
+      encodeURIComponent(libro.id) +
+      '">Ver ficha del libro</a>' +
+      '</div></article>';
+    seccion.hidden = false;
   }
 
-  // Filtros
-  document.querySelectorAll('.filtros .btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.filtros .btn').forEach(b => {
-        b.classList.remove('btn-primary', 'active');
-        b.classList.add('btn-outline-primary');
+  function renderRecientes(libros) {
+    const contenedor = document.getElementById('recent-books');
+    if (!contenedor) return;
+    contenedor.removeAttribute('aria-busy');
+    if (!libros.length) {
+      contenedor.innerHTML = ui.emptyState({
+        titulo: 'Tu biblioteca está vacía',
+        mensaje: 'Agrega tu primer libro para empezar a registrar lecturas, calificaciones y notas.',
+        accion: { texto: 'Agregar libro', href: 'create-item.html' },
       });
-      btn.classList.remove('btn-outline-primary');
-      btn.classList.add('btn-primary', 'active');
-      filtroActual = btn.dataset.filter;
-      
-      // Cambiar fondo segun el filtro
-      const bgUrl = btn.dataset.bg;
-      if (bgUrl) {
-        document.body.style.setProperty('--page-bg', `url('${bgUrl}')`);
+      return;
+    }
+    contenedor.innerHTML = libros
+      .slice(0, 6)
+      .map((libro) => libroCard(libro))
+      .join('');
+  }
+
+  /* ============================================================
+     CATÁLOGO
+     ============================================================ */
+  function iniciarCatalogo() {
+    const contenedor = document.getElementById('books-container');
+    if (!contenedor) return;
+
+    const estado = {
+      libros: [],
+      filtro: 'todos',
+      pagina: 1,
+      busqueda: '',
+      secuencia: 0,
+      controlador: null,
+      verTodos: false,
+      tamano: tamanoPaginaPreferido(),
+      cargando: false,
+    };
+
+    let temporizadorBusqueda = null;
+    const barraEstado = document.getElementById('catalogo-contador');
+    const paginacion = document.getElementById('paginacion');
+    const botonAnterior = document.getElementById('pagina-anterior');
+    const botonSiguiente = document.getElementById('pagina-siguiente');
+    const indicador = document.getElementById('pagina-indicador');
+    const entradaBusqueda = document.getElementById('search-input');
+    const errorEl = document.getElementById('catalogo-error');
+    const botonImprimir = document.getElementById('btn-export-pdf');
+
+    function librosFiltrados() {
+      if (estado.filtro === 'todos') return estado.libros;
+      return estado.libros.filter((libro) => libro.status === estado.filtro);
+    }
+
+    function cancelarPeticion() {
+      if (estado.controlador) {
+        estado.controlador.abort();
+        estado.controlador = null;
       }
-      
-      renderLibros();
-    });
-  });
+      estado.secuencia += 1;
+    }
 
-  // Búsqueda
-  const searchInput = document.getElementById('search-input');
-  if (searchInput) {
-    let debounce;
-    searchInput.addEventListener('input', () => {
-      clearTimeout(debounce);
-      debounce = setTimeout(async () => {
-        const q = searchInput.value.trim();
-        if (!q) return renderLibros();
-        try {
-          const data = await apiFetch(`/books/search?q=${encodeURIComponent(q)}`);
-          renderLibros(data.books);
-        } catch (err) {
-          showAlert(err.message, 'danger');
+    function mostrarEsqueleto() {
+      contenedor.setAttribute('aria-busy', 'true');
+      contenedor.innerHTML = ui.skeleton('tarjetas', estado.tamano);
+      if (barraEstado) barraEstado.textContent = 'Cargando libros…';
+      if (paginacion) paginacion.hidden = true;
+    }
+
+    function mostrarError(mensaje, reintentar) {
+      contenedor.innerHTML = ui.emptyState({
+        titulo: 'No se pudo cargar el catálogo',
+        mensaje: mensaje || 'Ocurrió un error inesperado.',
+        accion: reintentar ? { texto: 'Reintentar' } : null,
+      });
+      contenedor.removeAttribute('aria-busy');
+      if (barraEstado) barraEstado.textContent = 'No se pudo cargar el catálogo.';
+      if (paginacion) paginacion.hidden = true;
+    }
+
+    async function cargarLibros() {
+      cancelarPeticion();
+      const controlador = new AbortController();
+      estado.controlador = controlador;
+      const secuencia = estado.secuencia;
+
+      ui.ocultarAlerta(errorEl);
+      mostrarEsqueleto();
+      estado.cargando = true;
+
+      try {
+        const consulta = estado.busqueda;
+        let ruta;
+        if (consulta) {
+          ruta = estado.verTodos
+            ? '/books?all=true'
+            : `/books/search?q=${encodeURIComponent(consulta)}`;
+        } else {
+          ruta = estado.verTodos ? '/books?all=true' : '/books';
         }
-      }, 300);
-    });
-  }
-}
+        const respuesta = await api.get(ruta, { signal: controlador.signal });
+        if (secuencia !== estado.secuencia) return;
 
-// Eliminar libro
-async function eliminarLibro(id) {
-  if (!confirm('¿Eliminar este libro? Esta acción no se puede deshacer.')) return;
-  try {
-    await apiFetch(`/books/${id}`, { method: 'DELETE' });
-    showAlert('Libro eliminado', 'success');
-    // Recargar
-    if (typeof cargarLibros === 'function') cargarLibros();
-    else location.reload();
-  } catch (err) {
-    showAlert(err.message, 'danger');
-  }
-}
-
-// ---------- MEJORA 3: Exportar biblioteca a PDF ----------
-async function exportBooksPDF() {
-  try {
-    showAlert('Generando PDF...', 'info');
-    const data = await apiFetch('/books');
-    const books = data.books;
-
-    if (!books || books.length === 0) {
-      return showAlert('No hay libros para exportar', 'warning');
+        let libros = main.normalizarLista(respuesta);
+        if (consulta && estado.verTodos) {
+          const termino = consulta.toLowerCase();
+          libros = libros.filter((libro) =>
+            `${libro.title || ''} ${libro.author || ''}`.toLowerCase().includes(termino)
+          );
+        }
+        estado.libros = libros;
+        estado.pagina = 1;
+        render();
+      } catch (error) {
+        if (esAbortado(error, controlador) || secuencia !== estado.secuencia) return;
+        const mensaje = error?.message || 'No se pudo cargar el catálogo.';
+        ui.mostrarAlerta(errorEl, mensaje);
+        ui.toast(mensaje, 'error');
+        mostrarError(mensaje, true);
+      } finally {
+        if (estado.controlador === controlador) estado.controlador = null;
+        estado.cargando = false;
+        contenedor.removeAttribute('aria-busy');
+      }
     }
 
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    function render() {
+      const filtrados = librosFiltrados();
+      const total = filtrados.length;
+      const paginas = Math.max(1, Math.ceil(total / estado.tamano));
+      estado.pagina = Math.min(Math.max(1, estado.pagina), paginas);
+      const inicio = (estado.pagina - 1) * estado.tamano;
+      const visibles = filtrados.slice(inicio, inicio + estado.tamano);
+      const fin = inicio + visibles.length;
 
-    // Título
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(20);
-    doc.setTextColor(139, 69, 19);
-    doc.text('Librería Magna', 105, 20, { align: 'center' });
+      if (total === 0) {
+        const mensaje = estado.busqueda
+          ? `No encontramos libros para «${estado.busqueda}».`
+          : estado.filtro !== 'todos'
+            ? 'No hay libros con este estado de lectura.'
+            : 'Tu catálogo todavía está vacío.';
+        contenedor.innerHTML = ui.emptyState({
+          titulo: estado.busqueda ? 'Sin coincidencias' : 'Sin libros',
+          mensaje,
+          accion: estado.busqueda ? null : { texto: 'Agregar libro', href: 'create-item.html' },
+        });
+        if (barraEstado) barraEstado.textContent = '0 libros';
+        if (paginacion) paginacion.hidden = true;
+        if (botonImprimir) botonImprimir.disabled = true;
+        return;
+      }
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(12);
-    doc.setTextColor(100, 100, 100);
-    doc.text('Catálogo de Biblioteca Personal', 105, 28, { align: 'center' });
-    doc.text(`Generado el: ${new Date().toLocaleDateString('es-CL', { year: 'numeric', month: 'long', day: 'numeric' })}`, 105, 34, { align: 'center' });
+      contenedor.innerHTML = visibles
+        .map((libro) =>
+          libroCard(libro, {
+            acciones: true,
+            mostrarPropietario: estado.verTodos,
+          })
+        )
+        .join('');
 
-    doc.setDrawColor(139, 69, 19);
-    doc.setLineWidth(0.5);
-    doc.line(14, 38, 196, 38);
+      if (barraEstado) {
+        barraEstado.textContent = `Mostrando ${inicio + 1}–${fin} de ${total} ${total === 1 ? 'libro' : 'libros'}`;
+      }
 
-    // Estadísticas
-    const total = books.length;
-    const leidos = books.filter(b => b.status === 'leido').length;
-    const leyendo = books.filter(b => b.status === 'leyendo').length;
-    const porLeer = books.filter(b => b.status === 'por_leer').length;
+      if (paginacion) paginacion.hidden = false;
+      if (botonAnterior) botonAnterior.disabled = estado.pagina <= 1;
+      if (botonSiguiente) botonSiguiente.disabled = estado.pagina >= paginas;
+      if (indicador) indicador.textContent = `Página ${estado.pagina} de ${paginas}`;
+      if (botonImprimir) botonImprimir.disabled = false;
+    }
 
-    doc.setFontSize(10);
-    doc.setTextColor(80, 80, 80);
-    doc.text(`Total: ${total} libros  |  Leídos: ${leidos}  |  Leyendo: ${leyendo}  |  Por leer: ${porLeer}`, 105, 44, { align: 'center' });
+    function irAPagina(pagina) {
+      const filtrados = librosFiltrados();
+      const paginas = Math.max(1, Math.ceil(filtrados.length / estado.tamano));
+      const destino = Math.min(Math.max(1, pagina), paginas);
+      if (destino === estado.pagina) return;
+      estado.pagina = destino;
+      render();
+      const reducido = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      contenedor.focus({ preventScroll: true });
+      contenedor.scrollIntoView({ behavior: reducido ? 'auto' : 'smooth', block: 'start' });
+    }
 
-    // Tabla de libros
-    const rows = books.map((b, i) => [
-      (i + 1).toString(),
-      b.title || '',
-      b.author || '',
-      b.genre || 'General',
-      b.status === 'leido' ? 'Leído' : b.status === 'leyendo' ? 'Leyendo' : b.status === 'por_leer' ? 'Por leer' : 'Abandonado',
-      b.rating > 0 ? '★'.repeat(b.rating) : '-'
+    async function eliminarLibro(id, boton) {
+      const libro = estado.libros.find((item) => String(item.id) === String(id));
+      const titulo = texto(libro?.title, 'este libro');
+      const confirmado = await ui.confirmar({
+        titulo: 'Eliminar libro',
+        mensaje: `¿Quieres eliminar «${titulo}»? Esta acción no se puede deshacer.`,
+        textoOk: 'Eliminar',
+        textoCancelar: 'Conservar',
+        peligro: true,
+      });
+      if (!confirmado) return;
+
+      ui.setLoading(boton, true);
+      try {
+        await api.del(`/books/${encodeURIComponent(id)}`);
+        estado.libros = estado.libros.filter((item) => String(item.id) !== String(id));
+        const filtrados = librosFiltrados();
+        const paginas = Math.max(1, Math.ceil(filtrados.length / estado.tamano));
+        if (estado.pagina > paginas) estado.pagina = paginas;
+        render();
+        ui.toast('Libro eliminado del catálogo.', 'exito');
+      } catch (error) {
+        ui.setLoading(boton, false);
+        const mensaje = error?.message || 'No se pudo eliminar el libro.';
+        ui.mostrarAlerta(errorEl, mensaje);
+        ui.toast(mensaje, 'error');
+      }
+    }
+
+    function prepararImpresion() {
+      const impresion = document.getElementById('catalogo-impresion');
+      if (!impresion) return;
+      const filtrados = librosFiltrados();
+      if (!filtrados.length) return;
+      const fecha = ui.formatearFecha(new Date(), { day: 'numeric', month: 'long', year: 'numeric' });
+      impresion.innerHTML =
+        '<header class="impresion-catalogo__cabecera">' +
+        '<h1>Librería Magna · Catálogo</h1>' +
+        `<p>${filtrados.length} ${filtrados.length === 1 ? 'libro' : 'libros'} · ${ui.escapeHTML(fecha)}</p>` +
+        '</header>' +
+        '<div class="impresion-catalogo__rejilla">' +
+        filtrados.map((libro) => libroCard(libro)).join('') +
+        '</div>';
+      impresion.querySelectorAll('img').forEach((imagen) => {
+        imagen.loading = 'eager';
+      });
+      impresion.hidden = false;
+      document.body.classList.add('imprimiendo');
+      const limpiar = () => {
+        impresion.hidden = true;
+        document.body.classList.remove('imprimiendo');
+        window.removeEventListener('afterprint', limpiar);
+      };
+      window.addEventListener('afterprint', limpiar, { once: true });
+      window.print();
+    }
+
+    /* Eventos */
+    document.querySelectorAll('.filtros [data-filter]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const filtro = boton.dataset.filter;
+        if (!filtro) return;
+        estado.filtro = filtro;
+        estado.pagina = 1;
+        document.querySelectorAll('.filtros [data-filter]').forEach((otro) => {
+          const activo = otro === boton;
+          otro.setAttribute('aria-pressed', String(activo));
+          otro.classList.toggle('filtro--activo', activo);
+        });
+        render();
+      });
+    });
+
+    if (entradaBusqueda) {
+      entradaBusqueda.addEventListener('input', () => {
+        estado.busqueda = entradaBusqueda.value.trim();
+        window.clearTimeout(temporizadorBusqueda);
+        cancelarPeticion();
+        if (barraEstado) {
+          barraEstado.textContent = estado.busqueda
+            ? `Buscando «${estado.busqueda}»…`
+            : 'Cargando libros…';
+        }
+        temporizadorBusqueda = window.setTimeout(() => cargarLibros(), 300);
+      });
+    }
+
+    if (botonAnterior) {
+      botonAnterior.addEventListener('click', () => irAPagina(estado.pagina - 1));
+    }
+    if (botonSiguiente) {
+      botonSiguiente.addEventListener('click', () => irAPagina(estado.pagina + 1));
+    }
+    if (botonImprimir) {
+      botonImprimir.addEventListener('click', prepararImpresion);
+    }
+
+    contenedor.addEventListener('click', (evento) => {
+      const eliminar = evento.target.closest('[data-accion="eliminar"]');
+      if (eliminar) {
+        eliminarLibro(eliminar.dataset.id, eliminar);
+        return;
+      }
+      const reintentar = evento.target.closest('[data-empty-action]');
+      if (reintentar) {
+        cargarLibros();
+      }
+    });
+
+    const alternarTodos = document.getElementById('check-todos');
+    if (alternarTodos) {
+      alternarTodos.addEventListener('change', () => {
+        estado.verTodos = alternarTodos.checked;
+        cargarLibros();
+      });
+    }
+
+    requireSession().then((usuario) => {
+      if (!usuario) return;
+      const toggleAdmin = document.getElementById('admin-toggle');
+      if (toggleAdmin && usuario.role === 'admin') toggleAdmin.hidden = false;
+      cargarLibros();
+    });
+  }
+
+  /* ============================================================
+     FORMULARIOS
+     ============================================================ */
+  function limpiarErroresFormulario(formulario) {
+    formulario.querySelectorAll('[aria-invalid="true"]').forEach((campo) => {
+      ui.limpiarErrorCampo(campo, campo.dataset.errorId);
+    });
+    ui.ocultarAlerta('form-error');
+  }
+
+  function conectarErrores(campos) {
+    campos.forEach((campo) => {
+      if (!campo) return;
+      campo.addEventListener('input', () => ui.limpiarErrorCampo(campo, campo.dataset.errorId));
+      campo.addEventListener('change', () => ui.limpiarErrorCampo(campo, campo.dataset.errorId));
+    });
+  }
+
+  function validarURLPortada(valor) {
+    if (!valor) return true;
+    if (valor.startsWith('//')) return false;
+    if (valor.startsWith('/')) return true;
+    try {
+      const url = new URL(valor);
+      return url.protocol === 'http:' || url.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
+  const MENSAJE_URL_PORTADA = 'Ingresa una URL http(s) o una ruta local que empiece con /.';
+
+  function leerFormulario() {
+    return {
+      title: document.getElementById('title')?.value.trim() || '',
+      author: document.getElementById('author')?.value.trim() || '',
+      genre: document.getElementById('genre')?.value || 'General',
+      status: document.getElementById('status')?.value || 'por_leer',
+      rating: Number(document.getElementById('rating')?.value) || 0,
+      cover_url: document.getElementById('cover_url')?.value.trim() || '',
+      notes: document.getElementById('notes')?.value.trim() || '',
+    };
+  }
+
+  function validarFormulario(formulario, datos) {
+    let valido = true;
+    const titulo = document.getElementById('title');
+    const autor = document.getElementById('author');
+    const portada = document.getElementById('cover_url');
+
+    if (!datos.title) {
+      ui.marcarErrorCampo(titulo, 'El título es obligatorio.', 'title-error');
+      valido = false;
+    } else if (datos.title.length > 255) {
+      ui.marcarErrorCampo(titulo, 'El título no puede superar los 255 caracteres.', 'title-error');
+      valido = false;
+    }
+
+    if (!datos.author) {
+      ui.marcarErrorCampo(autor, 'El autor es obligatorio.', 'author-error');
+      valido = false;
+    } else if (datos.author.length > 255) {
+      ui.marcarErrorCampo(autor, 'El autor no puede superar los 255 caracteres.', 'author-error');
+      valido = false;
+    }
+
+    if (!validarURLPortada(datos.cover_url)) {
+      ui.marcarErrorCampo(
+        portada,
+        MENSAJE_URL_PORTADA,
+        'cover_url-error'
+      );
+      valido = false;
+    }
+
+    if (!ESTADOS.has(datos.status)) {
+      ui.mostrarAlerta('form-error', 'Selecciona un estado de lectura válido.');
+      valido = false;
+    }
+
+    if (!Number.isInteger(datos.rating) || datos.rating < 0 || datos.rating > 5) {
+      ui.mostrarAlerta('form-error', 'La calificación debe estar entre 0 y 5.');
+      valido = false;
+    }
+
+    if (!valido) ui.enfocarPrimerError(formulario);
+    return valido;
+  }
+
+  function actualizarVistaPrevia() {
+    const entrada = document.getElementById('cover_url');
+    const imagen = document.getElementById('portada-preview');
+    if (!entrada || !imagen) return;
+
+    const valor = entrada.value.trim();
+    if (!valor) {
+      imagen.src = ui.PLACEHOLDER_PORTADA;
+      imagen.alt = 'Vista previa no disponible';
+      imagen.dataset.fallbackAplicado = '1';
+      imagen.closest('.vista-previa')?.classList.add('vista-previa--vacia');
+      return;
+    }
+    if (!validarURLPortada(valor)) {
+      imagen.src = ui.PLACEHOLDER_PORTADA;
+      imagen.alt = 'La URL de portada no es válida';
+      imagen.dataset.fallbackAplicado = '1';
+      imagen.closest('.vista-previa')?.classList.add('vista-previa--vacia');
+      return;
+    }
+    const fuente = ui.urlSegura(valor);
+    if (!fuente) return;
+    imagen.src = fuente;
+    imagen.alt = 'Vista previa de la portada';
+    imagen.dataset.fallbackAplicado = '0';
+    imagen.classList.remove('portada--vacia');
+    imagen.closest('.vista-previa')?.classList.remove('vista-previa--vacia');
+  }
+
+  function configurarVistaPrevia() {
+    const entrada = document.getElementById('cover_url');
+    if (!entrada) return;
+    let temporizador = null;
+    entrada.addEventListener('input', () => {
+      window.clearTimeout(temporizador);
+      temporizador = window.setTimeout(actualizarVistaPrevia, 180);
+    });
+    entrada.addEventListener('blur', () => {
+      if (!validarURLPortada(entrada.value.trim())) {
+        ui.marcarErrorCampo(entrada, MENSAJE_URL_PORTADA, 'cover_url-error');
+      } else {
+        ui.limpiarErrorCampo(entrada, 'cover_url-error');
+      }
+    });
+  }
+
+  async function guardarLibro(evento, formulario, esEdicion) {
+    evento.preventDefault();
+    limpiarErroresFormulario(formulario);
+    const datos = leerFormulario();
+    if (!validarFormulario(formulario, datos)) return;
+
+    const boton = document.getElementById('btn-guardar');
+    ui.setLoading(boton, true);
+    try {
+      const id = document.getElementById('book-id')?.value;
+      const respuesta = esEdicion
+        ? await api.put(`/books/${encodeURIComponent(id)}`, datos)
+        : await api.post('/books', datos);
+      ui.toast(respuesta?.message || (esEdicion ? 'Libro actualizado.' : 'Libro agregado.'), 'exito');
+      window.setTimeout(() => window.location.assign('items.html'), 500);
+    } catch (error) {
+      const mensaje = error?.message || 'No se pudo guardar el libro.';
+      ui.mostrarAlerta('form-error', mensaje);
+      ui.toast(mensaje, 'error');
+      ui.setLoading(boton, false);
+      const primerCampo = formulario.querySelector('[aria-invalid="true"]');
+      if (primerCampo) primerCampo.focus();
+    }
+  }
+
+  function iniciarCrearLibro() {
+    const formulario = document.getElementById('book-form');
+    if (!formulario) return;
+
+    conectarErrores([
+      document.getElementById('title'),
+      document.getElementById('author'),
+      document.getElementById('cover_url'),
+      document.getElementById('notes'),
     ]);
+    configurarVistaPrevia();
+    actualizarVistaPrevia();
 
-    doc.autoTable({
-      startY: 50,
-      head: [['#', 'Título', 'Autor', 'Género', 'Estado', 'Rating']],
-      body: rows,
-      styles: {
-        fontSize: 8,
-        cellPadding: 2,
-      },
-      headStyles: {
-        fillColor: [139, 69, 19],
-        textColor: 255,
-        fontStyle: 'bold',
-      },
-      alternateRowStyles: {
-        fillColor: [245, 235, 220],
-      },
-      columnStyles: {
-        0: { cellWidth: 8, halign: 'center' },
-        5: { cellWidth: 15, halign: 'center' },
-      },
+    requireSession().then((usuario) => {
+      if (!usuario) return;
     });
 
-    // Footer
-    const finalY = doc.lastAutoTable.finalY + 10;
-    doc.setFontSize(8);
-    doc.setTextColor(150, 150, 150);
-    doc.text('Librería Magna — Tu biblioteca digital personal', 105, finalY, { align: 'center' });
-
-    // Descargar
-    doc.save(`Libreria-Magna-Catalogo-${new Date().toISOString().split('T')[0]}.pdf`);
-    showAlert(`PDF generado: ${books.length} libros exportados`, 'success');
-  } catch (err) {
-    showAlert('Error al exportar PDF: ' + err.message, 'danger');
+    formulario.addEventListener('submit', (evento) => guardarLibro(evento, formulario, false));
   }
-}
 
-// ---------- CREAR LIBRO (create-item.html) ----------
-const bookForm = document.getElementById('book-form');
-if (bookForm) {
-  requireSession();
+  function iniciarEditarLibro() {
+    const formulario = document.getElementById('edit-book-form');
+    if (!formulario) return;
 
-  bookForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
+    const cargando = document.getElementById('form-cargando');
+    const estadoError = document.getElementById('form-estado');
+    const contenedorFormulario = document.getElementById('form-editar');
+    const parametros = new URLSearchParams(window.location.search);
+    const id = parametros.get('id');
+    const boton = document.getElementById('btn-guardar');
 
-    const title = document.getElementById('title').value.trim();
-    const author = document.getElementById('author').value.trim();
-    const genre = document.getElementById('genre').value;
-    const status = document.getElementById('status').value;
-    const rating = parseInt(document.getElementById('rating').value);
-    const cover_url = document.getElementById('cover_url').value.trim();
-    const notes = document.getElementById('notes').value.trim();
+    conectarErrores([
+      document.getElementById('title'),
+      document.getElementById('author'),
+      document.getElementById('cover_url'),
+      document.getElementById('notes'),
+    ]);
+    configurarVistaPrevia();
 
-    if (!title || !author) {
-      return showAlert('Título y autor son obligatorios', 'warning');
+    function mostrarNoEncontrado(mensaje) {
+      if (cargando) cargando.hidden = true;
+      if (contenedorFormulario) contenedorFormulario.hidden = true;
+      if (estadoError) {
+        estadoError.innerHTML = ui.emptyState({
+          titulo: 'No se pudo abrir el libro',
+          mensaje,
+          accion: { texto: 'Volver al catálogo', href: 'items.html' },
+        });
+        estadoError.hidden = false;
+      }
     }
 
-    try {
-      const data = await apiFetch('/books', {
-        method: 'POST',
-        body: JSON.stringify({ title, author, genre, status, rating, cover_url, notes }),
-      });
-
-      showAlert(data.message, 'success');
-      setTimeout(() => window.location.href = 'items.html', 800);
-    } catch (err) {
-      showAlert(err.message, 'danger');
-    }
-  });
-}
-
-// ---------- EDITAR LIBRO (edit-item.html) ----------
-const editForm = document.getElementById('edit-book-form');
-if (editForm) {
-  (async () => {
-    await requireSession();
-
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get('id');
-    if (!id) return window.location.href = 'items.html';
-
-    try {
-      const data = await apiFetch(`/books/${id}`);
-      const book = data.book;
-
-      document.getElementById('book-id').value = book.id;
-      document.getElementById('title').value = book.title;
-      document.getElementById('author').value = book.author;
-      document.getElementById('genre').value = book.genre;
-      document.getElementById('status').value = book.status;
-      document.getElementById('rating').value = book.rating || 0;
-      document.getElementById('cover_url').value = book.cover_url || '';
-      document.getElementById('notes').value = book.notes || '';
-    } catch (err) {
-      showAlert('No se pudo cargar el libro', 'danger');
-      setTimeout(() => window.location.href = 'items.html', 2000);
-    }
-  })();
-
-  editForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-
-    const id = document.getElementById('book-id').value;
-    const title = document.getElementById('title').value.trim();
-    const author = document.getElementById('author').value.trim();
-    const genre = document.getElementById('genre').value;
-    const status = document.getElementById('status').value;
-    const rating = parseInt(document.getElementById('rating').value);
-    const cover_url = document.getElementById('cover_url').value.trim();
-    const notes = document.getElementById('notes').value.trim();
-
-    if (!title || !author) {
-      return showAlert('Título y autor son obligatorios', 'warning');
+    if (!id) {
+      mostrarNoEncontrado('El enlace no incluye un identificador de libro.');
+      return;
     }
 
-    try {
-      const data = await apiFetch(`/books/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ title, author, genre, status, rating, cover_url, notes }),
-      });
+    requireSession().then(async (usuario) => {
+      if (!usuario) return;
+      try {
+        const respuesta = await api.get(`/books/${encodeURIComponent(id)}`);
+        const libro = respuesta?.book;
+        if (!libro) throw new api.ApiError('Libro no encontrado.', { status: 404 });
+        document.getElementById('book-id').value = libro.id;
+        document.getElementById('title').value = libro.title || '';
+        document.getElementById('author').value = libro.author || '';
+        const genero = document.getElementById('genre');
+        const generoLibro = libro.genre || 'General';
+        if (genero && !Array.from(genero.options).some((opcion) => opcion.value === generoLibro)) {
+          genero.add(new Option(generoLibro, generoLibro));
+        }
+        if (genero) genero.value = generoLibro;
+        document.getElementById('status').value = libro.status || 'por_leer';
+        document.getElementById('rating').value = String(libro.rating || 0);
+        document.getElementById('cover_url').value = libro.cover_url || '';
+        document.getElementById('notes').value = libro.notes || '';
+        actualizarVistaPrevia();
+        if (cargando) cargando.hidden = true;
+        if (contenedorFormulario) contenedorFormulario.hidden = false;
+        if (boton) boton.disabled = false;
+      } catch (error) {
+        mostrarNoEncontrado(error?.message || 'El libro no existe o no tienes acceso a él.');
+        ui.toast(error?.message || 'No se pudo cargar el libro.', 'error');
+      }
+    });
 
-      showAlert(data.message, 'success');
-      setTimeout(() => window.location.href = 'items.html', 800);
-    } catch (err) {
-      showAlert(err.message, 'danger');
-    }
-  });
-}
+    formulario.addEventListener('submit', (evento) => guardarLibro(evento, formulario, true));
+  }
+
+  /* ---------- Arranque ---------- */
+  if (document.getElementById('stats-container')) iniciarDashboard();
+  else if (document.getElementById('books-container')) iniciarCatalogo();
+  else if (document.getElementById('book-form')) iniciarCrearLibro();
+  else if (document.getElementById('edit-book-form')) iniciarEditarLibro();
+})();

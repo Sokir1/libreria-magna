@@ -1,71 +1,99 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
- <meta charset="UTF-8">
- <meta name="viewport" content="width=device-width, initial-scale=1.0">
- <title>Admin | Librería Magna</title>
- <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
- <link rel="stylesheet" href="/css/styles.css">
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Panel de administración de Librería Magna: usuarios, roles y estadísticas globales.">
+  <meta name="theme-color" content="#f6efe3">
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <title>Administración | Librería Magna</title>
+  <script src="/js/tema-inicial.js"></script>
+  <link rel="preload" href="/assets/fonts/cormorant-garamond-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/styles.css">
   <link rel="stylesheet" href="/css/dark-theme.css">
 </head>
-<body class="app-page">
- <header id="navbar"></header>
+<body class="pagina pagina--app pagina--admin">
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <header id="navbar" class="cabecera"></header>
 
- <main class="container py-4">
-   <h2 class="mb-4">Panel de Administración</h2>
+  <main id="contenido" class="contenedor pagina__contenido" tabindex="-1">
+    <header class="pagina__cabecera">
+      <p class="sobrelinea">Administración</p>
+      <h1>Panel de administración</h1>
+      <p class="pagina__intro">Gestiona las cuentas y revisa el estado global de la biblioteca.</p>
+    </header>
 
-   <!-- Estadísticas globales -->
-   <div class="row g-3 mb-4">
-     <div class="col-md-4">
-       <div class="stat-card">
-         <div class="stat-number" id="admin-total-users">0</div>
-         <div class="stat-label">Usuarios registrados</div>
-       </div>
-     </div>
-     <div class="col-md-4">
-       <div class="stat-card">
-         <div class="stat-number" id="admin-total-books">0</div>
-         <div class="stat-label">Total de libros</div>
-       </div>
-     </div>
-     <div class="col-md-4">
-       <div class="stat-card">
-         <div class="stat-number" id="admin-total-leidos">0</div>
-         <div class="stat-label">Libros leídos</div>
-       </div>
-     </div>
-   </div>
+    <div id="admin-error" class="alerta alerta--error" role="alert" hidden></div>
 
-   <!-- Gestión de usuarios -->
-   <div class="card p-4">
-     <h4 class="mb-3"> Gestión de Usuarios</h4>
-     <div class="table-responsive">
-       <table class="table table-hover">
-         <thead>
-           <tr>
-             <th>ID</th>
-             <th>Nombre</th>
-             <th>Correo</th>
-             <th>Rol</th>
-             <th>Registro</th>
-             <th>Acciones</th>
-           </tr>
-         </thead>
-         <tbody id="users-table">
-           <tr>
-             <td colspan="6" class="text-center text-suave">Cargando usuarios...</td>
-           </tr>
-         </tbody>
-       </table>
-     </div>
-   </div>
- </main>
+    <section aria-labelledby="admin-resumen-titulo">
+      <h2 id="admin-resumen-titulo" class="sr-only">Resumen general</h2>
+      <div class="rejilla-estadisticas rejilla-estadisticas--tres">
+        <article class="estadistica">
+          <span class="estadistica__valor" id="admin-total-users">
+            <span class="esqueleto esqueleto--numero" aria-hidden="true"></span>
+          </span>
+          <span class="estadistica__etiqueta">Usuarios registrados</span>
+        </article>
+        <article class="estadistica">
+          <span class="estadistica__valor" id="admin-total-books">
+            <span class="esqueleto esqueleto--numero" aria-hidden="true"></span>
+          </span>
+          <span class="estadistica__etiqueta">Libros en el sistema</span>
+        </article>
+        <article class="estadistica">
+          <span class="estadistica__valor" id="admin-total-leidos">
+            <span class="esqueleto esqueleto--numero" aria-hidden="true"></span>
+          </span>
+          <span class="estadistica__etiqueta">Libros leídos</span>
+        </article>
+      </div>
+    </section>
 
- <div id="footer"></div>
+    <section class="panel panel--tabla" aria-labelledby="usuarios-titulo">
+      <header class="tabla__cabecera">
+        <div>
+          <p class="sobrelinea">Cuentas</p>
+          <h2 id="usuarios-titulo">Usuarios</h2>
+        </div>
+        <p class="texto-suave" id="usuarios-contador" role="status" aria-live="polite">Cargando usuarios…</p>
+      </header>
 
- <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
- <script src="/js/main.js"></script>
- <script src="/js/admin.js"></script>
+      <div class="tabla__contenedor" tabindex="0" role="region" aria-label="Tabla de usuarios, desplazable horizontalmente">
+        <table class="tabla">
+          <caption class="sr-only">Usuarios registrados en Librería Magna y sus acciones de administración</caption>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Nombre</th>
+              <th scope="col">Correo</th>
+              <th scope="col">Rol</th>
+              <th scope="col">Registro</th>
+              <th scope="col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="users-table">
+            <tr>
+              <td colspan="6" class="texto-suave">Cargando usuarios…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav id="paginacion-usuarios" class="paginacion" aria-label="Paginación de usuarios" hidden>
+        <button class="boton boton--fantasma boton--chico" type="button" id="usuarios-anterior" aria-label="Página anterior de usuarios">← Anterior</button>
+        <span class="paginacion__indicador" id="usuarios-indicador">Página 1 de 1</span>
+        <button class="boton boton--fantasma boton--chico" type="button" id="usuarios-siguiente" aria-label="Página siguiente de usuarios">Siguiente →</button>
+      </nav>
+    </section>
+
+    <p class="texto-tenue texto-centrado">Los cambios de rol y las bajas se aplican de inmediato.</p>
+    <p id="admin-feedback" class="sr-only" role="status" aria-live="polite"></p>
+  </main>
+
+  <footer id="footer" class="pie"></footer>
+  <script src="/js/api.js" defer></script>
+  <script src="/js/ui.js" defer></script>
+  <script src="/js/main.js" defer></script>
+  <script src="/js/admin.js" defer></script>
 </body>
 </html>
