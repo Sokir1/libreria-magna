@@ -17,14 +17,46 @@ const MENSAJES = {
   books: 'Demasiadas operaciones sobre libros. Esperá unos minutos antes de volver a intentar.',
 };
 
-function crearLimitador({ ventanaMs, maximo, mensaje, metodos, skipSuccessfulRequests }) {
+// Peticiones que no consumen el cupo global: páginas, estáticos del frontend
+// y portadas del catálogo (una sola vista de catálogo pide ~8 portadas). Se
+// compara siempre contra req.path, que no incluye la query: `/api/books?x=.html`
+// no debe colarse por un `endsWith`.
+function sinCupoGlobal(req) {
+  if (req.method !== 'GET') return false;
+  return (
+    req.path === '/' ||
+    req.path.endsWith('.html') ||
+    /^\/(css|js|assets)\//.test(req.path) ||
+    /^\/api\/books\/\d+\/cover$/.test(req.path)
+  );
+}
+
+// Compone en OR las razones para saltear un limitador: entorno de pruebas,
+// método fuera del alcance y predicado adicional. `esEntornoDePruebas` es un
+// parámetro (y no un `config.isTest` leído en el skip) para poder probar la
+// composición con los límites realmente activos.
+function skipDeLimitador({ metodos, skipAdicional, esEntornoDePruebas = config.isTest } = {}) {
+  return (req) =>
+    esEntornoDePruebas ||
+    (metodos ? !metodos.includes(req.method.toUpperCase()) : false) ||
+    (skipAdicional ? skipAdicional(req) : false);
+}
+
+function crearLimitador({
+  ventanaMs,
+  maximo,
+  mensaje,
+  metodos,
+  skipAdicional,
+  skipSuccessfulRequests,
+}) {
   return rateLimit({
     windowMs: ventanaMs,
     limit: maximo,
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests: Boolean(skipSuccessfulRequests),
-    skip: (req) => config.isTest || (metodos ? !metodos.includes(req.method.toUpperCase()) : false),
+    skip: skipDeLimitador({ metodos, skipAdicional }),
     handler: (req, res) => res.status(429).json({ error: mensaje, requestId: req.id || null }),
   });
 }
@@ -33,6 +65,7 @@ const globalLimiter = crearLimitador({
   ventanaMs: QUINCE_MINUTOS,
   maximo: 300,
   mensaje: MENSAJES.global,
+  skipAdicional: sinCupoGlobal,
 });
 
 const loginLimiter = crearLimitador({
@@ -57,4 +90,11 @@ const writeLimiter = crearLimitador({
   metodos: ['POST', 'PUT', 'DELETE'],
 });
 
-module.exports = { globalLimiter, loginLimiter, registerLimiter, writeLimiter };
+module.exports = {
+  globalLimiter,
+  loginLimiter,
+  registerLimiter,
+  writeLimiter,
+  sinCupoGlobal,
+  skipDeLimitador,
+};

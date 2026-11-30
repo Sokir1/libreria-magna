@@ -62,6 +62,15 @@ carga y el frontend muestra el marcador local (`portada-placeholder.svg`); los
 recursos que antes podían venir de un CDN dejan de estar permitidos aunque
 alguien los agregue por error a una página.
 
+El avatar del perfil sigue la misma regla: si una URL externa no carga (por
+ejemplo, la foto de una cuenta de Google), `frontend/js/profile.js` escucha el
+`error` de la imagen una sola vez y reemplaza el `<img>` por la inicial del
+usuario, así que no queda un ícono roto. La deuda queda registrada: el esquema
+`perfilActualizar` (`backend/schemas/auth.js`) sigue admitiendo cualquier URL
+http(s) y el formulario no distingue por origen. Restringirlo exigiría migrar las
+URLs ya guardadas y cambiar el formulario; mostrar imágenes externas requeriría
+un proxy propio en `img-src` o una URL del mismo origen.
+
 ### 2. Política propia para Swagger UI
 
 `backend/routes/docsRoutes.js` define `CSP_DOCUMENTACION` y la aplica con

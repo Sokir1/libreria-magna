@@ -140,6 +140,16 @@ test('updatePassword guarda un hash nuevo y devuelve la fila pública', async ()
   assert.deepEqual(usuario, fila);
 });
 
+test('revokeSessions borra solo las sesiones del usuario y compara el id como texto', async () => {
+  pool.setNextResult([]);
+
+  await authService.revokeSessions(42);
+
+  const { sql, params } = pool.llamadas[0];
+  assert.match(sql, /^DELETE FROM session WHERE sess->'user'->>'id' = \$1$/);
+  assert.deepEqual(params, ['42'], 'JSONB devuelve el id como cadena');
+});
+
 // ------------------------------------------------------------
 // Búsqueda de usuarios
 // ------------------------------------------------------------
@@ -229,24 +239,81 @@ test('getUsers sin filtros usa la paginación por defecto y no agrega WHERE', as
   assert.deepEqual(resultado, { rows: [], total: 0, page: 1, limit: 20 });
 });
 
-test('updateUserRole parametriza el rol y devuelve null cuando no hay filas', async () => {
-  pool.setNextResult([]);
+test('cambiarRolConGuarda bloquea la baja del último admin con ROLLBACK', async () => {
+  pool.setNextResult([]); // BEGIN
+  pool.setNextResult([{ id: 5, role: 'admin' }]);
 
-  const sinFilas = await authService.updateUserRole(4, 'admin');
+  const resultado = await authService.cambiarRolConGuarda(5, 'user');
 
-  assert.equal(sinFilas, null);
+  assert.deepEqual(resultado, { guardado: false, usuario: null });
+  assert.deepEqual(
+    pool.llamadas.map((llamada) => llamada.sql),
+    [
+      'BEGIN',
+      "SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE",
+      'ROLLBACK',
+    ],
+    'no debe ejecutar el UPDATE y debe cerrar la transacción'
+  );
+  assert.equal(pool.clientes[0].liberado, true);
+});
+
+test('cambiarRolConGuarda cambia el rol cuando hay otro admin y confirma', async () => {
+  const fila = { id: 5, name: 'Ana', email: 'ana@example.com', role: 'user' };
+  pool.setNextResult([]); // BEGIN
+  pool.setNextResult([
+    { id: 3, role: 'admin' },
+    { id: 5, role: 'admin' },
+  ]);
+  pool.setNextResult([fila]);
+
+  const resultado = await authService.cambiarRolConGuarda(5, 'user');
+
+  assert.deepEqual(resultado, { guardado: true, usuario: fila });
+  assert.deepEqual(pool.llamadas[2].params, ['user', 5]);
   assert.match(
-    pool.llamadas[0].sql,
+    pool.llamadas[2].sql,
     /UPDATE users SET role = \$1 WHERE id = \$2 RETURNING id, name, email, role/
   );
-  assert.ok(!pool.llamadas[0].sql.includes('password'));
-  assert.deepEqual(pool.llamadas[0].params, ['admin', 4]);
+  assert.equal(pool.llamadas[3].sql, 'COMMIT');
+  assert.equal(pool.clientes[0].liberado, true);
+});
 
-  pool.reset();
-  pool.setNextResult([{ id: 4, name: 'Ana', role: 'admin' }]);
+test('cambiarRolConGuarda permite ascender aunque todavía no haya admins', async () => {
+  pool.setNextResult([]); // BEGIN
+  pool.setNextResult([]);
+  pool.setNextResult([{ id: 9, name: 'Beto', role: 'admin' }]);
 
-  const actualizado = await authService.updateUserRole(4, 'admin');
-  assert.deepEqual(actualizado, { id: 4, name: 'Ana', role: 'admin' });
+  const resultado = await authService.cambiarRolConGuarda(9, 'admin');
+
+  assert.equal(resultado.guardado, true);
+  assert.equal(resultado.usuario.role, 'admin');
+});
+
+test('cambiarRolConGuarda hace ROLLBACK y propaga si el UPDATE falla', async () => {
+  pool.setQueryHandler(async (sql) => {
+    if (sql.includes('SELECT id FROM users WHERE role')) {
+      return {
+        rows: [
+          { id: 3, role: 'admin' },
+          { id: 5, role: 'admin' },
+        ],
+        rowCount: 2,
+      };
+    }
+    if (sql.includes('UPDATE users SET role')) {
+      throw new Error('fallo de escritura');
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  await assert.rejects(authService.cambiarRolConGuarda(5, 'user'), /fallo de escritura/);
+
+  const sentencias = pool.llamadas.map((llamada) => llamada.sql);
+  assert.equal(sentencias[0], 'BEGIN');
+  assert.ok(sentencias.includes('ROLLBACK'), `sin ROLLBACK en ${sentencias.join(' | ')}`);
+  assert.ok(!sentencias.includes('COMMIT'));
+  assert.equal(pool.clientes[0].liberado, true);
 });
 
 test('deleteUser devuelve null cuando no hay filas y el id cuando elimina', async () => {

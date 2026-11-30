@@ -1,45 +1,25 @@
 // ============================================================
 // config/passport.js
-// Configuración de Passport.js para Google OAuth 2.0
+// Configuración de Passport.js para Google OAuth 2.0.
+//
+// La estrategia y su verificación viven en `services/googleLink.js`:
+// acá solo se registran con el pool real. `state: true` se elige en el
+// constructor de la estrategia (ver el comentario del servicio).
 // ============================================================
 const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
 const pool = require('./db');
+const { opcionesEstrategia, verificarGoogle } = require('../services/googleLink');
 
 // Solo configurar Google si hay credenciales en .env
 if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
   passport.use(
     new GoogleStrategy(
-      {
+      opcionesEstrategia({
         clientID: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-        callbackURL: '/api/auth/google/callback',
-      },
-      async (accessToken, refreshToken, profile, done) => {
-        try {
-          const email = profile.emails[0].value.toLowerCase();
-          const name = profile.displayName;
-
-          // Buscar si el usuario ya existe
-          let result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
-          let user = result.rows[0];
-
-          if (!user) {
-            // Crear usuario nuevo desde Google (sin contraseña)
-            result = await pool.query(
-              `INSERT INTO users (name, email, password, role, avatar_url)
-           VALUES ($1, $2, $3, 'user', $4)
-           RETURNING id, name, email, role, avatar_url, created_at`,
-              [name, email, 'GOOGLE_AUTH_NO_PASSWORD', profile.photos?.[0]?.value || '']
-            );
-            user = result.rows[0];
-          }
-
-          return done(null, user);
-        } catch (err) {
-          return done(err, null);
-        }
-      }
+      }),
+      (_accessToken, _refreshToken, profile, done) => verificarGoogle(pool, profile, done)
     )
   );
 }

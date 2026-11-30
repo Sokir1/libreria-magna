@@ -29,6 +29,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - La CSP no cambia: `img-src 'self' data:` ya cubre las portadas servidas por la
   propia aplicación y la vista previa local.
 
+### Corregido
+
+- El login con Google ya no autentica sobre una cuenta local con contraseña: el
+  callback rechaza el vínculo y vuelve a `/login.html?error=google` con un
+  mensaje que invita a usar la clave. Las cuentas creadas por Google siguen
+  entrando igual.
+- El flujo de Google incorpora `state` real emitido y verificado contra la
+  sesión (`passport-oauth2`), lo que cierra el login-CSRF del callback.
+
 ## [3.0.0] - 2026-11-29
 
 ### Añadido

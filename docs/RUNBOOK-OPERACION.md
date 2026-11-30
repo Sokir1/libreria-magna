@@ -633,6 +633,42 @@ Checklist de revocación:
 6. Comunicá el cierre de sesión y el cambio de credenciales si hubo compromiso.
 7. Si la causa fue un rol, confirmá que el rol actual en `users` es el correcto.
 
+### 4.5 Cuenta local que intenta entrar con Google
+
+Google solo se vincula a cuentas creadas por el propio flujo de Google (marca
+`GOOGLE_AUTH_NO_PASSWORD` en `users.password`). Si el correo ya tiene una cuenta
+local con contraseña, el callback rechaza la autenticación y redirige a
+`/login.html?error=google`; no se crea ni se modifica ninguna cuenta.
+
+Precondiciones del flujo:
+
+- `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` configuradas juntas; si falta una,
+  la aplicación no arranca (validación de `config/env.js`) y sin ninguna el botón
+  de Google responde `503`.
+- En Google Cloud, el `redirect_uri` autorizado debe ser
+  `<origen>/api/auth/google/callback` sobre el origen público real (HTTPS en
+  producción).
+- El flujo usa `state` guardado en la sesión. Un callback sin `state` o con un
+  valor de otra sesión falla con `?error=google`; no lo reintentes con una URL
+  vieja, volvé a iniciar el flujo desde `/login.html`.
+
+Recuperación de la persona con cuenta local:
+
+1. Que entre con su contraseña: el rechazo de Google es deliberado y no bloquea
+   el login local.
+2. Si olvidó la clave, no hay recuperación automática: un administrador
+   restablece el hash por SQL con un hash bcrypt nuevo y le comunica una clave
+   temporal, que la persona cambia desde su perfil.
+   ```sql
+   -- Generá el hash con: node -e "console.log(require('bcrypt').hashSync('temporal', 12))"
+   UPDATE users SET password = '$2b$12$…'
+   WHERE email = 'persona@example.com' AND password <> 'GOOGLE_AUTH_NO_PASSWORD';
+   ```
+   El `AND` evita convertir por error en cuenta local una cuenta de Google.
+3. No hay endpoint para migrar una cuenta local al flujo de Google. Si el dueño
+   lo necesita, se decide como cambio de producto (hoy implicaría recrear la
+   cuenta y mover los datos a mano).
+
 ## 5. Migraciones SQL seguras
 
 ### 5.1 Inventario y orden
@@ -873,6 +909,7 @@ Después:
 | `/api/ready` 503, `/api/health` 200 | PostgreSQL caído, credenciales, DNS o pool agotado. | Sección 3.4 y 2.4. |
 | `500` con `timeout exceeded when trying to connect` | Pool saturado o consultas lentas. | Sección 2.4. |
 | `429` en login | 5 intentos fallidos en 15 min por IP o límite global. | Sección 4.2. |
+| Vuelve a login con «No pudimos iniciar sesión con Google…» | Cuenta local con contraseña usando Google, `state` vencido, credenciales ausentes o callback mal registrado. | Sección 4.5. |
 | Todos los usuarios fueron deslogueados | `SESSION_SECRET` rotado, `session` vaciada, base cambiada o `MemoryStore` reiniciado. | Revisar configuración y `session`; volver a iniciar sesión. |
 | Login responde `200` pero la siguiente petición es `401` | Cookie `Secure` sobre HTTP, `TRUST_PROXY` mal configurado o cookie descartada. | HTTPS o `NODE_ENV=development` local; revisar proxy. |
 | `403` con «Token CSRF inválido o ausente» | Token vencido, cookie `lm.csrf` ausente o `SESSION_SECRET` cambiado. | Pedir `/api/csrf-token` de nuevo y reintentar. |

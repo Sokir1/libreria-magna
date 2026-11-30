@@ -59,6 +59,16 @@ async function updatePassword(userId, password) {
   return resultado.rows[0] || null;
 }
 
+/**
+ * Borra de la tabla `session` todas las sesiones persistidas del usuario.
+ * Se llama al cambiar la contraseña: una sesión robada muere en la próxima
+ * petición, sin esperar a que expire. El id se compara como texto porque
+ * `sess` es JSONB (`sess->'user'->>'id'` devuelve una cadena).
+ */
+async function revokeSessions(userId) {
+  await getPool().query("DELETE FROM session WHERE sess->'user'->>'id' = $1", [String(userId)]);
+}
+
 /** Listado paginado del panel admin, con búsqueda opcional por nombre/email. */
 async function getUsers({ page = 1, limit = 20, q, role } = {}) {
   const { pagina, tamano, offset } = normalizarPaginacion({ page, limit });
@@ -98,12 +108,53 @@ async function getUsers({ page = 1, limit = 20, q, role } = {}) {
   };
 }
 
-async function updateUserRole(userId, newRole) {
-  const resultado = await getPool().query(
-    'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, name, email, role',
-    [newRole, userId]
-  );
-  return resultado.rows[0] || null;
+/**
+ * Cambia el rol de un usuario con un guard atómico de último administrador.
+ *
+ * La transacción bloquea las filas de los administradores en un orden fijo
+ * (`ORDER BY id FOR UPDATE`), así dos bajas concurrentes se serializan: la
+ * segunda ya ve el conteo actualizado y no puede dejar la aplicación sin
+ * admins. El guard vive en el SQL; no hay un `countAdmins()` + UPDATE que
+ * pueda intercalarse.
+ *
+ * @param {number|string} userId Usuario cuyo rol cambia.
+ * @param {string} newRole Rol nuevo (`admin` o `user`).
+ * @returns {Promise<{guardado: boolean, usuario: object|null}>}
+ *   `guardado:false` si la operación dejaría cero administradores.
+ */
+async function cambiarRolConGuarda(userId, newRole) {
+  const cliente = await getPool().connect();
+
+  try {
+    await cliente.query('BEGIN');
+
+    const administradores = await cliente.query(
+      "SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE"
+    );
+
+    const objetivo = administradores.rows.some((fila) => Number(fila.id) === Number(userId));
+    if (objetivo && newRole !== 'admin' && administradores.rows.length === 1) {
+      await cliente.query('ROLLBACK');
+      return { guardado: false, usuario: null };
+    }
+
+    const resultado = await cliente.query(
+      'UPDATE users SET role = $1 WHERE id = $2 RETURNING id, name, email, role',
+      [newRole, userId]
+    );
+
+    await cliente.query('COMMIT');
+    return { guardado: true, usuario: resultado.rows[0] || null };
+  } catch (error) {
+    try {
+      await cliente.query('ROLLBACK');
+    } catch {
+      // Si la conexión ya no responde, el error original sigue siendo el útil.
+    }
+    throw error;
+  } finally {
+    cliente.release();
+  }
 }
 
 async function deleteUser(userId) {
@@ -144,8 +195,9 @@ module.exports = {
   validatePassword,
   getPasswordHash,
   updatePassword,
+  revokeSessions,
   getUsers,
-  updateUserRole,
+  cambiarRolConGuarda,
   deleteUser,
   updateProfile,
 };

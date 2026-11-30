@@ -15,6 +15,7 @@ const { spawnSync } = require('node:child_process');
 
 const { requireAuth, requireAdmin } = require('../../middleware/auth');
 const { validate, validateBody, validateQuery, validateParams } = require('../../middleware/validate');
+const { sinCupoGlobal, skipDeLimitador } = require('../../middleware/rateLimit');
 const { libroCrear, perfilActualizar, consultaListado, idParams } = require('../../schemas');
 const { crearFakePool } = require('../helpers/fakePool');
 const db = require('../../config/db');
@@ -363,6 +364,61 @@ test('validate deriva a next() los errores que no son de zod', () => {
 
   assert.equal(recibido.message, 'explosión inesperada');
   assert.equal(res.statusCode, null);
+});
+
+// ------------------------------------------------------------
+// Límite global: páginas, estáticos y portadas no consumen cupo
+// ------------------------------------------------------------
+// El caso de `originalUrl` distinto de `path` comprueba que el predicado usa
+// `req.path` y no la URL con query: `/api/books?x=.html` no debe eximirse.
+const CASOS_SIN_CUPO = [
+  ['GET', '/', '/', true],
+  ['GET', '/catalogo.html', '/catalogo.html?page=2', true],
+  ['GET', '/css/styles.css', '/css/styles.css?x=1', true],
+  ['GET', '/js/app.js', '/js/app.js', true],
+  ['GET', '/assets/logo.svg', '/assets/logo.svg', true],
+  ['GET', '/api/books/7/cover', '/api/books/7/cover', true],
+  ['GET', '/api/books', '/api/books?x=.html', false],
+  ['GET', '/api/books/7', '/api/books/7', false],
+  ['POST', '/css/x.css', '/css/x.css', false],
+  ['POST', '/api/books/7/cover', '/api/books/7/cover', false],
+];
+
+function reqLimitador(method, path, originalUrl = path) {
+  return { method, path, originalUrl };
+}
+
+test('sinCupoGlobal exime páginas, estáticos y portadas solo en GET', () => {
+  for (const [metodo, ruta, urlOriginal, esperado] of CASOS_SIN_CUPO) {
+    assert.equal(
+      sinCupoGlobal(reqLimitador(metodo, ruta, urlOriginal)),
+      esperado,
+      `${metodo} ${urlOriginal}`
+    );
+  }
+});
+
+test('skipDeLimitador compone entorno, método y predicado en OR', () => {
+  const conLimites = skipDeLimitador({
+    skipAdicional: sinCupoGlobal,
+    esEntornoDePruebas: false,
+  });
+  for (const [metodo, ruta, urlOriginal, esperado] of CASOS_SIN_CUPO) {
+    assert.equal(
+      conLimites(reqLimitador(metodo, ruta, urlOriginal)),
+      esperado,
+      `${metodo} ${urlOriginal}`
+    );
+  }
+
+  const enPruebas = skipDeLimitador({ esEntornoDePruebas: true });
+  assert.equal(enPruebas(reqLimitador('POST', '/api/books')), true);
+  assert.equal(enPruebas(reqLimitador('GET', '/api/books')), true);
+
+  const soloPost = skipDeLimitador({ metodos: ['POST'], esEntornoDePruebas: false });
+  assert.equal(soloPost(reqLimitador('GET', '/api/books')), true);
+  assert.equal(soloPost(reqLimitador('PUT', '/api/books/1')), true);
+  assert.equal(soloPost(reqLimitador('POST', '/api/books')), false);
 });
 
 // ------------------------------------------------------------

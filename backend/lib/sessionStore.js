@@ -13,7 +13,11 @@ const { logger } = require('./logger');
 const TIEMPO_PODA_SEGUNDOS = 15 * 60;
 
 function crearAlmacen() {
-  if (config.db.configured && !config.isTest) {
+  // PostgreSQL siempre que haya base configurada, también en NODE_ENV=test.
+  // Si las pruebas de integración cayeran a MemoryStore, `revokeSessions()`
+  // (DELETE FROM session) no tendría nada que borrar y la suite validaría un
+  // comportamiento que no es el de producción.
+  if (config.db.configured) {
     logger.info({ almacen: 'postgresql', tabla: 'session' }, 'Sesiones persistidas en PostgreSQL');
 
     return new PgSession({

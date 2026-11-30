@@ -24,10 +24,19 @@ async function getUsers(req, res) {
 
 // PUT /api/users/:id/role
 async function updateRole(req, res) {
-  // El rol previo enriquece la auditoría; la actualización sigue siendo
-  // una única sentencia atómica.
-  const anterior = await authService.findUserById(req.params.id);
-  const user = await authService.updateUserRole(req.params.id, req.body.role);
+  const id = Number(req.params.id);
+  if (id === req.session.user.id) {
+    return responderError(req, res, 400, 'No puedes cambiar tu propio rol');
+  }
+
+  // El rol previo enriquece la auditoría; el guard atómico decide adentro de
+  // la transacción si el cambio deja la aplicación sin administradores.
+  const anterior = await authService.findUserById(id);
+  const { guardado, usuario: user } = await authService.cambiarRolConGuarda(id, req.body.role);
+
+  if (!guardado) {
+    return responderError(req, res, 409, 'No puedes quitar el último administrador.');
+  }
   if (!user) return responderError(req, res, 404, 'Usuario no encontrado');
 
   await auditService.registrar({
