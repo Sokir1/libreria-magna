@@ -59,8 +59,8 @@ Las guardas `requireAuth`/`requireAdmin` responden solo `{ error }`.
 
 ### Paginación
 
-Los listados (`GET /api/books`, `GET /api/books/search`, `GET /api/users`)
-responden:
+Los listados (`GET /api/books`, `GET /api/books/search`, `GET /api/wishlist`,
+`GET /api/users`) responden:
 
 ```json
 {
@@ -145,11 +145,15 @@ incluir al menos uno. Los campos no enviados conservan su valor.
 | 16 | `POST` | `/api/books` | Sesión |
 | 17 | `PUT` | `/api/books/:id` | Sesión + propietario o admin |
 | 18 | `DELETE` | `/api/books/:id` | Sesión + propietario o admin |
-| 19 | `GET` | `/api/users` | Admin |
-| 20 | `PUT` | `/api/users/:id/role` | Admin |
-| 21 | `DELETE` | `/api/users/:id` | Admin |
-| 22 | `GET` | `/api/ready` | Pública |
-| 23 | `GET` | `/api/metrics` | Admin o `METRICS_TOKEN` |
+| 19 | `GET` | `/api/wishlist` | Sesión |
+| 20 | `POST` | `/api/wishlist` | Sesión |
+| 21 | `PUT` | `/api/wishlist/:id` | Sesión + propietario |
+| 22 | `DELETE` | `/api/wishlist/:id` | Sesión + propietario |
+| 23 | `GET` | `/api/users` | Admin |
+| 24 | `PUT` | `/api/users/:id/role` | Admin |
+| 25 | `DELETE` | `/api/users/:id` | Admin |
+| 26 | `GET` | `/api/ready` | Pública |
+| 27 | `GET` | `/api/metrics` | Admin o `METRICS_TOKEN` |
 
 Además de esas rutas de negocio, el proceso expone `GET /api/csrf-token`,
 `GET /api/docs` (Swagger UI) y `GET /api/docs.json`. La referencia interactiva
@@ -648,7 +652,110 @@ no es propio.
 
 ---
 
-## 4. Administración de usuarios
+## 4. Lista de deseos
+
+Separa los libros que se quieren comprar del catálogo de libros que ya se
+tienen. Todas las rutas exigen sesión y trabajan solo con los ítems del usuario
+autenticado; un ítem ajeno responde `404` (no `403`). La prioridad va de `1`
+(más alta) a `5` (más baja).
+
+### `GET /api/wishlist`
+
+**Query**
+
+| Parámetro | Tipo | Por defecto | Regla |
+| --- | --- | --- | --- |
+| `page` | entero | `1` | `>= 1`. |
+| `limit` | entero | `20` | entre `1` y `100`. |
+| `q` | string | — | máximo 100; busca en título y autor. |
+| `bought` | boolean | — | `false` pendientes; `true` comprados. |
+| `sort` | enum | `priority` | `priority`, `created_at`, `title`, `author`, `price`. |
+| `order` | enum | `asc` | `asc` o `desc`. |
+
+**200**
+
+```json
+{
+  "data": [
+    {
+      "id": 12,
+      "user_id": 2,
+      "title": "El nombre del mundo es Bosque",
+      "author": "Ursula K. Le Guin",
+      "genre": "Ciencia ficción",
+      "priority": 1,
+      "price": 18990,
+      "notes": "Edición de bolsillo.",
+      "book_id": null,
+      "created_at": "2026-02-10T12:00:00.000Z",
+      "bought_at": null
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+}
+```
+
+**Errores:** `400` por query inválida, `401` sin sesión.
+
+---
+
+### `POST /api/wishlist`
+
+**Body**
+
+| Campo | Tipo | Obligatorio | Regla |
+| --- | --- | --- | --- |
+| `title` | string | Sí | 1 a 300. |
+| `author` | string | No | Máximo 255; por defecto `""`. |
+| `genre` | string | No | Catálogo `GENEROS`; `null` si no se indica. |
+| `priority` | entero | No | 1 a 5; por defecto `3`. |
+| `price` | número | No | `>= 0`; hasta 99 999 999,99. |
+| `notes` | string | No | Máximo 2000; por defecto `""`. |
+| `book_id` | entero | No | Debe ser un libro del mismo usuario. |
+
+**201**
+
+```json
+{
+  "message": "Ítem agregado a la lista de deseos",
+  "item": { "id": 12, "title": "El nombre del mundo es Bosque", "...": "..." }
+}
+```
+
+**Errores:** `400` por validación o `book_id` ajeno, `401` sin sesión.
+
+---
+
+### `PUT /api/wishlist/:id`
+
+Actualización parcial; exige al menos un campo. Para marcar comprado se envía
+`bought_at` con una fecha ISO 8601 y para reabrir el ítem, `bought_at: null`.
+Un ítem inexistente o ajeno responde `404`.
+
+**200**
+
+```json
+{
+  "message": "Ítem actualizado",
+  "item": { "id": 12, "bought_at": "2026-02-15T18:30:00.000Z", "...": "..." }
+}
+```
+
+**Errores:** `400` por validación, `401` sin sesión, `404` si no existe o no es
+propio.
+
+---
+
+### `DELETE /api/wishlist/:id`
+
+**204** (sin cuerpo)
+
+**Errores:** `400` si `id` no es válido, `401` sin sesión, `404` si no existe o
+no es propio.
+
+---
+
+## 5. Administración de usuarios
 
 Todas las rutas requieren rol `admin`: `401` sin sesión y `403` con rol
 insuficiente.
@@ -727,7 +834,7 @@ eliminarse a sí mismo.
 
 ---
 
-## 5. Compatibilidad y evolución del contrato
+## 6. Compatibilidad y evolución del contrato
 
 1. **Listados paginados.** `GET /api/books` y `GET /api/books/search` devuelven
    `{ data, meta }`; `GET /api/users` también. Los alias `books` y `users` se

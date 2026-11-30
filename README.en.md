@@ -71,8 +71,8 @@ npm start
 
 Interactive documentation lives at **http://localhost:3000/api/docs** (Swagger UI)
 and the raw document at **`/api/docs.json`**. The canonical spec is
-[docs/openapi.yaml](docs/openapi.yaml): OpenAPI 3.1.0 with **26 documented
-operations across 23 paths**, including the operational `GET /api/ready` and
+[docs/openapi.yaml](docs/openapi.yaml): OpenAPI 3.1.0 with **30 documented
+operations across 25 paths**, including the operational `GET /api/ready` and
 `GET /api/metrics` endpoints. A written reference is in [docs/API.md](docs/API.md)
 and the maintenance rules are in [docs/OPENAPI.md](docs/OPENAPI.md).
 

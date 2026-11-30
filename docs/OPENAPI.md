@@ -9,11 +9,11 @@ sirve desde el mismo proceso Express:
 | Especificación en JSON | <http://localhost:3000/api/docs.json> |
 | Especificación en YAML | [`docs/openapi.yaml`](openapi.yaml)   |
 
-Cubre 26 operaciones: los 23 endpoints de [`docs/API.md`](API.md),
-`GET /api/csrf-token` y los dos endpoints de documentación. Estos tres últimos
-están mencionados al final del resumen de rutas de la referencia escrita. Los
-endpoints operativos `GET /api/ready` y `GET /api/metrics` también están
-documentados y el test `openapiContract.test.js` verifica que la spec y las rutas
+Cubre 30 operaciones: los 27 endpoints de [`docs/API.md`](API.md), incluidos los
+cuatro de la lista de deseos, `GET /api/csrf-token` y los dos endpoints de
+documentación. Estos tres últimos están mencionados al final del resumen de rutas
+de la referencia escrita. Los endpoints operativos `GET /api/ready` y
+`GET /api/metrics` también están documentados y el test `openapiContract.test.js` verifica que la spec y las rutas
 montadas en Express coincidan.
 
 ## Cómo abrir la UI
