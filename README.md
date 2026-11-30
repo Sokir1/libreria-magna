@@ -88,12 +88,18 @@ Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
 
 ```powershell
 cd backend
-npm test                  # 219 casos: 174 se ejecutan sin base; 45 de integración se omiten sin TEST_DATABASE_URL
+npm test                  # 382 casos: 320 se ejecutan sin base; 62 de integración se omiten sin TEST_DATABASE_URL
 npm run test:e2e          # 4 pruebas E2E de navegador con Edge headless (ver docs/E2E.md)
 npm run test:coverage     # c8 con umbrales (líneas ≥ 90 %, funciones ≥ 90 %, ramas ≥ 84 %); pasa sin base
 npm run lint              # ESLint 9 (flat config)
 npm run format:check      # Prettier
 ```
+
+Medido el 2026-11-30 en `mejoras-2026-11-30` (`fb7789d`): 382 casos (320 sin
+base y 62 de integración; con PostgreSQL 16 la suite de integración local da
+62/62), cobertura de líneas 95,91 % (5.077/5.293), ramas 88,36 % (782/885) y
+funciones 96,41 % (188/195), con 0 errores de ESLint. La integración en CI corre
+contra PostgreSQL 16.
 
 Los enlaces relativos del README y de `docs/` se validan desde la raíz:
 

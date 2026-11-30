@@ -14,19 +14,19 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | Navegador (E2E) | `backend/test/e2e/` | No, `pg-mem` | Interfaz real en Edge, recorrido completo y accesibilidad básica. Se ejecuta aparte con `npm run test:e2e`. |
 
 `npm test` ejecuta las tres capas sin base (unitaria, HTTP e integración). Sin
-`TEST_DATABASE_URL`, las 56 pruebas de integración se omiten (el archivo declara
+`TEST_DATABASE_URL`, las 62 pruebas de integración se omiten (el archivo declara
 `skip` y el runner las cuenta como omitidas) y el resultado sigue en verde:
 
 ```text
-ℹ tests 359
-ℹ pass 303
+ℹ tests 382
+ℹ pass 320
 ℹ fail 0
-ℹ skipped 56
+ℹ skipped 62
 ```
 
-Los 303 que pasan son pruebas reales (293 unitarias + 10 HTTP). Con
-`TEST_DATABASE_URL` apuntando a PostgreSQL 16 se ejecutan también las 56 pruebas
-de integración, para 359 en total. La suite E2E de navegador queda fuera de
+Los 320 que pasan son pruebas reales (310 unitarias + 10 HTTP). Con
+`TEST_DATABASE_URL` apuntando a PostgreSQL 16 se ejecutan también las 62 pruebas
+de integración, para 382 en total. La suite E2E de navegador queda fuera de
 `npm test` a propósito (el CI no instala Edge), suma 9 pruebas en `test/e2e/` y se
 ejecuta aparte con `npm run test:e2e`; se documenta en [E2E.md](E2E.md).
 
@@ -39,19 +39,29 @@ manejador de errores en producción arrancan procesos hijos aislados.
 
 | Archivo | Casos | Qué verifica |
 | --- | ---: | --- |
-| `test/unit/schemas.test.js` | 47 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, `search`, `scope`, exportación, importación de hasta 100 libros, ids y mensajes en español. |
-| `test/unit/bookService.test.js` | 30 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` agregado con bloque temporal (años, meses, páginas, géneros y delta interanual), racha de lectura, exportación CSV con neutralización de fórmulas, importación transaccional y propagación de errores del pool. |
+| `test/unit/schemas.test.js` | 61 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, `search`, `scope`, exportación, importación de hasta 100 libros, ids y mensajes en español. |
+| `test/unit/wishlistSchemas.test.js` | 5 | Validaciones zod de la lista de deseos: defaults, catálogo de géneros, prioridad 1–5, precio, fechas y listado paginado. |
+| `test/unit/bookService.test.js` | 36 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` agregado con bloque temporal (años, meses, páginas, géneros y delta interanual), racha de lectura, exportación CSV con neutralización de fórmulas, importación transaccional y propagación de errores del pool. |
+| `test/unit/loanService.test.js` | 18 | CRUD de préstamos con pool falso: propiedad por usuario, vencido vs devuelto, paginación `{data, meta}` y validaciones de entrada. |
+| `test/unit/wishlistService.test.js` | 15 | CRUD de la lista de deseos con pool falso: propiedad, comprado/pendiente, orden por prioridad y validaciones. |
 | `test/unit/statsController.test.js` | 2 | `GET /api/books/stats` responde 200 con el resumen y `temporal` usando el id de la sesión, y la ruta real responde 401 sin sesión antes de consultar la base. |
-| `test/unit/controllers.test.js` | 15 | `bookController` y `userController` con servicios mockeados: alcance admin (`scope=all`/alias `all`), precedencia de `q`, exportación JSON/CSV, importación transaccional, 404 de recursos ajenos, mapeo del error PostgreSQL 22001 a 400, auditoría de cambio de rol y baja, y bloqueo del autoborrado. |
-| `test/unit/authService.test.js` | 12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
-| `test/unit/authController.test.js` | 9 | `regenerateSession` conserva solo estado no autenticado, login y registro regeneran antes de fijar el usuario, callback de Google, login fallido sin regenerar, logout con destrucción de sesión y limpieza de cookie, y acciones `AUTH_LOGIN`/`AUTH_LOGIN_FAILED`/`AUTH_REGISTER` en `audit_logs`. |
+| `test/unit/controllers.test.js` | 16 | `bookController` y `userController` con servicios mockeados: alcance admin (`scope=all`/alias `all`), precedencia de `q`, exportación JSON/CSV, importación transaccional, 404 de recursos ajenos, mapeo del error PostgreSQL 22001 a 400, auditoría de cambio de rol y baja, y bloqueo del autoborrado. |
+| `test/unit/loanController.test.js` | 10 | Contrato `{data, meta}`, propiedad libro/préstamo ajeno (404), 409 de devolución repetida, id de sesión como dueño y 401 real de la ruta. |
+| `test/unit/wishlistController.test.js` | 9 | Traducción a HTTP, contrato `{data, meta}`, 404/400 y 401 real de las rutas sin base. |
+| `test/unit/authService.test.js` | 18 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
+| `test/unit/authController.test.js` | 13 | `regenerateSession` conserva solo estado no autenticado, login y registro regeneran antes de fijar el usuario, callback de Google, login fallido sin regenerar, logout con destrucción de sesión y limpieza de cookie, y acciones `AUTH_LOGIN`/`AUTH_LOGIN_FAILED`/`AUTH_REGISTER` en `audit_logs`. |
 | `test/unit/auditService.test.js` | 5 | Inserción parametrizada, IP desde `req` o socket, valores opcionales, recorte a 45 caracteres y tolerancia a fallos del almacén. |
-| `test/unit/middleware.test.js` | 18 | `requireAuth`/`requireAdmin` (401/403/next), revalidación de usuario y rol en PostgreSQL, baja con destrucción de sesión, errores del pool, `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción y manejador central de errores (500 sin stack ni mensaje interno en producción). |
+| `test/unit/middleware.test.js` | 24 | `requireAuth`/`requireAdmin` (401/403/next), revalidación de usuario y rol en PostgreSQL, baja con destrucción de sesión, errores del pool, `validate` con body/query/params (400 con `detalles`), reemplazo de `req.query` con coerción, manejador central de errores (500 sin stack ni mensaje interno en producción) y limpieza del token CSRF heredado en sesiones anónimas. |
 | `test/unit/env.test.js` | 6 | `config/env.js` falla con mensaje claro sin `SESSION_SECRET` o con uno corto, acepta un `.env` válido, valida credenciales de Google y no imprime secretos en sus errores. |
 | `test/unit/opsRoutes.test.js` | 8 | `/api/ready` con pool falso (200/503), autorización de `/api/metrics` por sesión admin o `METRICS_TOKEN`, y contenido de contadores e histogramas por ruta y estado. |
 | `test/unit/openapiContract.test.js` | 2 | Toda operación de `docs/openapi.yaml` existe en Express y toda ruta de la API está documentada, con una excepción explícita para Swagger UI, que se monta como middleware. |
-| `test/unit/schemaSync.test.js` | 4 | `docker/initdb/01-schema.sql` declara las mismas tablas, columnas, restricciones e índices que `backend/database/database.sql`, y conserva el contrato v3: `users.name` 120, `users.email` 254, `audit_logs`, `session`, `books` e índices. Sin base de datos ni red. |
+| `test/unit/schemaSync.test.js` | 6 | `docker/initdb/01-schema.sql` declara las mismas tablas, columnas, restricciones e índices que `backend/database/database.sql`, y conserva el contrato v3: `users.name` 120, `users.email` 254, `audit_logs`, `session`, `books` e índices. Sin base de datos ni red. |
 | `test/unit/securityHardening.test.js` | 11 | Endurecimiento OWASP sobre la API HTTP con pool falso: payloads de inyección en `sort`, `order`, `status`, `q` y `role` rechazados o parametrizados, `role`/`id`/`user_id` ignorados en registro y perfil, contaminación de prototipos, límite de 100 KB y cabeceras de helmet. |
+| `test/unit/coverRoutes.test.js` | 11 | Contrato HTTP de portadas sin PostgreSQL: 401 sin sesión, 404 de libros ajenos, 415 de magic bytes, 413 de tamaño, GET con ETag/304 y DELETE con limpieza en disco. |
+| `test/unit/coverService.test.js` | 17 | Portadas locales contra pool falso y directorio temporal: magic bytes, límites, propiedad, rutas seguras, lectura y borrado. |
+| `test/unit/frontendContract.test.js` | 10 | Contrato entre los formularios del frontend vanilla y los esquemas zod: opciones y límites que ambos lados aceptan. |
+| `test/unit/googleLink.test.js` | 5 | Vinculación de cuentas Google sin Passport ni red: helper, opciones de la estrategia y verificación del perfil. |
+| `test/unit/googleState.test.js` | 2 | El flujo de Google emite un `state` real y lo renueva en cada pedido. |
 | `test/http.test.js` | 10 | Health sin base, página y assets en el mismo origen, rechazo de API privada, validación de registro sin consultar la base, ausencia de CORS para orígenes arbitrarios, CSP estricta sin CDN, Swagger UI con su política propia, export/import sin sesión y contenedores del dashboard y del panel admin. |
 | `test/helpers/fakePool.js` | — | Pool falso de apoyo: `setQueryHandler`, `setNextResult`, `llamadas` y `reset`. |
 
@@ -124,60 +134,68 @@ bloqueantes. La corrida de cobertura serializa los archivos de prueba
 `node --test` paraleliza procesos:
 
 ```text
-services/   líneas  98.30 %   ramas 91.06 %   funciones 100.00 %
+services/   líneas  97.89 %   ramas 90.95 %   funciones 100.00 %
 schemas/    líneas  99.87 %   ramas 92.94 %   funciones 100.00 %
-middleware/ líneas  89.48 %   ramas 81.92 %   funciones  80.76 %
-lib/        líneas  95.84 %   ramas 83.01 %   funciones  94.11 %
-routes/     líneas  91.93 %   ramas 92.10 %   funciones  87.50 %
-global      líneas  94.84 %   ramas 87.26 %   funciones  94.73 %
+middleware/ líneas  96.41 %   ramas 91.42 %   funciones  92.59 %
+lib/        líneas  95.90 %   ramas 84.61 %   funciones  94.11 %
+routes/     líneas  93.08 %   ramas 90.00 %   funciones  87.50 %
+global      líneas  95.91 %   ramas 88.36 %   funciones  96.41 %
 ```
 
 | Directorio / archivo | % Líneas | % Ramas | % Funciones |
 | --- | ---: | ---: | ---: |
-| `services/` | 98.30 | 91.06 | 100.00 |
+| `services/` | 97.89 | 90.95 | 100.00 |
 | `services/auditService.js` | 100.00 | 95.45 | 100.00 |
-| `services/authService.js` | 100.00 | 96.77 | 100.00 |
-| `services/bookService.js` | 99.37 | 87.76 | 100.00 |
+| `services/authService.js` | 99.01 | 90.24 | 100.00 |
+| `services/bookService.js` | 98.44 | 89.70 | 100.00 |
 | `services/coverService.js` | 93.38 | 87.50 | 100.00 |
+| `services/googleLink.js` | 97.80 | 81.81 | 100.00 |
+| `services/loanService.js` | 100.00 | 97.05 | 100.00 |
 | `services/sql.js` | 100.00 | 83.33 | 100.00 |
+| `services/wishlistService.js` | 99.53 | 97.82 | 100.00 |
 | `schemas/` | 99.87 | 92.94 | 100.00 |
 | `schemas/auth.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/books.js` | 100.00 | 87.87 | 100.00 |
 | `schemas/comunes.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/index.js` | 100.00 | 100.00 | 100.00 |
+| `schemas/loans.js` | 99.27 | 92.30 | 100.00 |
 | `schemas/users.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/` | 89.48 | 81.92 | 80.76 |
+| `schemas/wishlist.js` | 100.00 | 90.90 | 100.00 |
+| `middleware/` | 96.41 | 91.42 | 92.59 |
 | `middleware/auth.js` | 94.68 | 90.90 | 100.00 |
 | `middleware/coverUpload.js` | 81.08 | 75.00 | 100.00 |
 | `middleware/validate.js` | 100.00 | 95.65 | 100.00 |
 | `middleware/security.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
-| `middleware/csrf.js` | 65.97 | 30.00 | 33.33 |
+| `middleware/rateLimit.js` | 100.00 | 100.00 | 75.00 |
+| `middleware/csrf.js` | 95.14 | 90.00 | 83.33 |
 | `middleware/notFound.js` | 100.00 | 66.66 | 100.00 |
-| `lib/` | 95.84 | 83.01 | 94.11 |
+| `lib/` | 95.90 | 84.61 | 94.11 |
+| `lib/logger.js` | 100.00 | 77.77 | 100.00 |
 | `lib/metrics.js` | 98.81 | 87.17 | 100.00 |
-| `controllers/` | 95.61 | 84.84 | 100.00 |
-| `routes/` | 91.93 | 92.10 | 87.50 |
+| `lib/sessionStore.js` | 83.05 | 75.00 | 66.66 |
+| `controllers/` | 95.68 | 85.20 | 100.00 |
+| `routes/` | 93.08 | 90.00 | 87.50 |
+| `routes/authRoutes.js` | 89.39 | 66.66 | 100.00 |
+| `routes/docsRoutes.js` | 80.50 | 57.14 | 66.66 |
 | `routes/opsRoutes.js` | 100.00 | 100.00 | 100.00 |
 
 `npm run test:coverage` usa `c8 --check-coverage` y falla si no se alcanzan
 **90 % de líneas y sentencias, 84 % de ramas y 90 % de funciones**. Esos umbrales
-se cumplen sin `TEST_DATABASE_URL`: la corrida real da 94,84 % de líneas, 87,26 %
-de ramas y 94,73 % de funciones. Así, el job de pruebas del CI —matriz Node 22/24,
-sin PostgreSQL— y la verificación local sin base comprueban exactamente lo mismo.
-El objetivo original de **≥ 70 % de líneas** en `services/`, `schemas/` y
-`middleware/` se sigue cumpliendo: 98,30 %, 99,87 % y 89,48 % respectivamente.
-`middleware/csrf.js` conserva la cobertura de líneas más baja de `middleware/`
-(65,97 %) porque su camino real depende de cookies y cabeceras de una petición
-HTTP y en `NODE_ENV=test` queda desactivado; `config/` y `middleware/rateLimit.js`
-también dependen de escenarios de proceso (arranque sin base, límites reales) que se
-validan en las suites de integración y E2E, por eso su cobertura es más baja y se
-compensa con la de servicios, esquemas y controladores.
+se cumplen sin `TEST_DATABASE_URL`: la corrida del 2026-11-30 en
+`mejoras-2026-11-30` (`fb7789d`) da 95,91 % de líneas (5.077/5.293), 88,36 % de
+ramas (782/885) y 96,41 % de funciones (188/195). Así, el job de pruebas del CI
+—matriz Node 22/24, sin PostgreSQL— y la verificación local sin base comprueban
+exactamente lo mismo. El objetivo original de **≥ 70 % de líneas** en `services/`,
+`schemas/` y `middleware/` se sigue cumpliendo: 97,89 %, 99,87 % y 96,41 %
+respectivamente. `middleware/coverUpload.js` conserva la cobertura de líneas más
+baja de `middleware/` (81,08 %) porque su camino real depende de multipart y
+límites de tamaño; la rama de `middleware/csrf.js` que regenera la cookie ante un
+secreto anterior (líneas 53–57) sigue fuera de la corrida sin base.
 
 ## 6. Qué cubre la suite de integración
 
 La suite de [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md) levanta PostgreSQL
-real y cubre 45 casos: registro, login, sesión, logout, perfil, CRUD de libros,
+real y cubre 62 casos: registro, login, sesión, logout, perfil, CRUD de libros,
 paginación con `search` y `scope=all`, aislamiento entre usuarios, 404 para
 recursos ajenos, estadísticas agregadas, exportación CSV/JSON con neutralización
 de fórmulas, importación transaccional, cabeceras de helmet, CSRF real en un
@@ -231,7 +249,10 @@ OK: N enlaces relativos en M archivos.
   artefacto `lcov`.
 - **Integración**: servicio PostgreSQL 16, arranque de la app y
   `npm run test:integration`.
-- **Docker**: construcción de la imagen en push a `main`.
+- **Docker**: construcción de la imagen en todo PR y en cada push a `main`.
+  GitHub Actions no permite filtrar `paths` a nivel de job, así que el coste es
+  una build por PR; el smoke con volumen nuevo protege el comportamiento
+  post-merge.
 - **E2E**: no se ejecuta en CI porque los runners no traen Edge; se corre en una
   máquina con Edge instalado usando `npm run test:e2e`.
 - **CodeQL**: análisis en push, PR y semanalmente.

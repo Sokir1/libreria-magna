@@ -7,7 +7,7 @@ the parts that held up, and the debt that is still visible in the code.
 
 - Repository: [Librería Magna](../README.en.md) · Spanish README: [README.md](../README.md)
 - Stack: Node.js 22, Express 4, PostgreSQL 16, vanilla HTML/CSS/JS, Docker Compose
-- Tests: 219 cases (174 database-free, 45 PostgreSQL integration) plus 4 browser E2E tests
+- Tests: 382 cases (320 database-free, 62 PostgreSQL integration) plus 4 browser E2E tests
 
 ## 1. Problem and constraints
 
@@ -119,7 +119,7 @@ audit or multi-table operations.
 The API is documented three ways, from one source:
 
 1. **`docs/openapi.yaml`** — the canonical specification, OpenAPI **3.1.0**, with
-   **26 operations across 23 paths**, including `/api/ready` and `/api/metrics`.
+   **38 operations across 30 paths**, including `/api/ready` and `/api/metrics`.
 2. **`/api/docs`** — Swagger UI served by `routes/docsRoutes.js`, and
    **`/api/docs.json`** for the raw document.
 3. **`docs/API.md`** — the narrative reference: conventions, status codes,
@@ -241,7 +241,7 @@ The CSP debt described in earlier revisions is closed: `middleware/security.js`
 declares only `'self'` (plus `data:` for images) and Swagger UI has its own
 scoped policy, so the browser loads no CDN assets.
 
-## 6. Testing: 219 cases plus 4 browser E2E tests
+## 6. Testing: 382 cases plus 4 browser E2E tests
 
 The suite uses `node:test` and `node:assert/strict`. There is no Jest, Vitest or
 Supertest runner dependency for the unit layer; Supertest is used only as an HTTP
@@ -249,17 +249,17 @@ driver.
 
 | Layer       | Location                    | Count | Database                 |
 | ----------- | --------------------------- | ----: | ------------------------ |
-| Unit        | `backend/test/unit/`        |   164 | None; fake pool          |
+| Unit        | `backend/test/unit/`        |   310 | None; fake pool          |
 | HTTP        | `backend/test/http.test.js` |    10 | None; in-process Express |
-| Integration | `backend/test/integration/` |    45 | Real PostgreSQL 16       |
+| Integration | `backend/test/integration/` |    62 | Real PostgreSQL 16       |
 
-`npm test` reports **219 tests: 174 passing and 45 skipped** when
-`TEST_DATABASE_URL` is absent. The 174 passing cases are real assertions (164 unit
+`npm test` reports **382 tests: 320 passing and 62 skipped** when
+`TEST_DATABASE_URL` is absent. The 320 passing cases are real assertions (310 unit
 + 10 HTTP); the three support files (`fakePool.js`, `cliente.js`, `db.js`) declare
 no cases and the current runner does not count them. That distinction is documented
 in `docs/PRUEBAS.md` precisely because a runner-version change can alter the
 reported total without changing the real coverage. With `TEST_DATABASE_URL`
-against PostgreSQL 16 the 45 integration cases run too, for 219 tests. The browser
+against PostgreSQL 16 the 62 integration cases run too, for 382 tests. The browser
 suite adds **4 headless Edge tests** via `npm run test:e2e`; it stays outside
 `npm test` because CI does not require Edge, and it is documented in `docs/E2E.md`.
 
@@ -313,15 +313,16 @@ message and the run stays green.
 - **HTTP:** 10 tests cover health without a database, same-origin assets, rejection
   of private API access, early registration validation, strict CSP, Swagger CSP,
   export/import without a session and the dashboard/admin containers.
-- **Integration:** 56 tests cover registration and login sessions, session-id
+- **Integration:** 62 tests cover registration and login sessions, session-id
   regeneration, immediate role downgrade, account deletion, user column limits,
   cross-user 404s, CRUD, pagination, search and stats against a real PostgreSQL,
   local cover uploads, plus Helmet headers, CSRF, audit events and a 429 rate-limit
   case.
 
-Coverage with `c8` puts `backend/services` at 98.3 % lines, `backend/schemas` at
-99.9 % and `backend/controllers` at 95.6 %; overall the database-free run reaches
-94.9 % lines and 94.7 % functions. `npm run test:coverage` enforces blocking
+Coverage with `c8` puts `backend/services` at 97.9 % lines, `backend/schemas` at
+99.9 % and `backend/controllers` at 95.7 %; the database-free run measured on
+2026-11-30 (`fb7789d`) reaches 95.91 % lines (5,077/5,293), 88.36 % branches
+(782/885) and 96.41 % functions (188/195). `npm run test:coverage` enforces blocking
 thresholds (90 % lines/statements, 84 % branches, 90 % functions) and passes
 **without** `TEST_DATABASE_URL`, matching the CI test job; a regression fails the
 command instead of being a by-product of the report.
@@ -330,13 +331,13 @@ command instead of being a by-product of the report.
 
 The GitHub Actions pipeline runs lint, a Node 22/24 matrix with coverage, the
 PostgreSQL integration suite and the Docker image build. CodeQL runs on pushes,
-pull requests and a weekly schedule. The integration job is what keeps those 45
+pull requests and a weekly schedule. The integration job is what keeps those 62
 tests from silently rotting.
 
 ## 7. Trade-offs and lessons
 
 1. **Layering pays for itself in tests, not in diagrams.** The fake pool and the
-   controller/service split are what make 174 database-free assertions possible. A
+   controller/service split are what make 320 database-free assertions possible. A
    controller that ran SQL would have forced every test to boot PostgreSQL.
 2. **Raw SQL is a design choice, not a shortcut.** Parameterized queries, whitelists
    and explicit ownership predicates are easier to audit than generated SQL. The
@@ -371,7 +372,7 @@ The order follows risk, not novelty:
 # From the repository root
 cd backend
 npm ci
-npm test                     # 219 tests, 45 skipped without a database
+npm test                     # 382 tests, 62 skipped without a database
 npm run test:e2e             # 4 browser E2E tests (headless Edge)
 npm run test:coverage        # c8 report with blocking thresholds
 npm run lint

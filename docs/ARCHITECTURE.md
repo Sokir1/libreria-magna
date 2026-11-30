@@ -443,7 +443,7 @@ problema.
 | Sin recuperación de contraseña ni envío de correos | `backend/` | No hay flujo de «olvidé mi contraseña»; una cuenta solo se recupera con acceso al correo o intervención manual en la base. |
 | Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |
 | Métricas en memoria | `backend/lib/metrics.js` | Los contadores e histogramas viven en el proceso: Prometheus debe raspar cada réplica y no se agregan entre instancias. |
-| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 56 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 62 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
 
 Los problemas de sesión, rol, columnas y CSP de la revisión anterior están
 resueltos: la sesión se regenera al autenticar, el middleware revalida al usuario
@@ -486,16 +486,18 @@ decisiones de seguridad, paginación y observabilidad de la ola 2.
 
 ## 10. Pruebas, documentación y despliegue
 
-- **Pruebas**: `node:test` con 219 casos (174 se ejecutan sin base y 45 de
-  integración con PostgreSQL real; con `TEST_DATABASE_URL` se ejecutan las 219) y
+- **Pruebas**: `node:test` con 382 casos (320 se ejecutan sin base y 62 de
+  integración con PostgreSQL real; con `TEST_DATABASE_URL` se ejecutan los 382) y
   4 pruebas E2E de navegador con Edge headless, aparte, vía `npm run test:e2e`. La
   estrategia y la cobertura están en [PRUEBAS.md](PRUEBAS.md) y
-  [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
+  [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md). La corrida del 2026-11-30 en
+  `mejoras-2026-11-30` (`fb7789d`) da 95,91 % de líneas (5.077/5.293), 88,36 % de
+  ramas (782/885) y 96,41 % de funciones (188/195), con 0 errores de ESLint.
 - **Calidad**: ESLint 9 con flat config y Prettier; `npm run test:coverage` aplica
   umbrales con `c8 --check-coverage` y el CI ejecuta lint, la matriz Node 22/24
   con cobertura y la suite de integración contra PostgreSQL 16.
-- **API**: la especificación canónica es [openapi.yaml](openapi.yaml), con 26
-  operaciones en 23 rutas, servida como Swagger UI en `/api/docs` y como JSON en
+- **API**: la especificación canónica es [openapi.yaml](openapi.yaml), con 38
+  operaciones en 30 rutas, servida como Swagger UI en `/api/docs` y como JSON en
   `/api/docs.json`. `openapiContract.test.js` verifica que la spec y las rutas de
   Express coincidan. La referencia escrita está en [API.md](API.md) y el
   mantenimiento de la spec en [OPENAPI.md](OPENAPI.md).
