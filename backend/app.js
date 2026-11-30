@@ -34,6 +34,7 @@ const { notFound } = require('./middleware/notFound');
 
 const authRoutes = require('./routes/authRoutes');
 const bookRoutes = require('./routes/bookRoutes');
+const loanRoutes = require('./routes/loanRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
 const userRoutes = require('./routes/userRoutes');
 const docsRoutes = require('./routes/docsRoutes');
@@ -103,6 +104,7 @@ app.use('/api/auth', authRoutes);
 // el paso 6, igual que books y users. El guard solo exime GET/HEAD/OPTIONS y
 // las rutas de salud, token y callback de Google.
 app.use('/api/books', writeLimiter, bookRoutes);
+app.use('/api/loans', writeLimiter, loanRoutes);
 app.use('/api/wishlist', writeLimiter, wishlistRoutes);
 app.use('/api/users', userRoutes);
 

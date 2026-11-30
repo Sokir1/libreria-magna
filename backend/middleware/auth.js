@@ -55,6 +55,8 @@ async function verificarUsuarioDeSesion(req) {
     name: user.name,
     email: user.email,
     role: user.role,
+    avatar_url: user.avatar_url ?? '',
+    created_at: user.created_at ?? null,
   };
 
   return { estado: 'vigente', user };

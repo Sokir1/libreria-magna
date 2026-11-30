@@ -749,3 +749,126 @@ test(
     assertSinErroresDePagina(diagnostico, 'panel de usuarios');
   }
 );
+
+test(
+  '6. el perfil muestra «Miembro desde», edita los datos y cambia la contraseña con re-login',
+  { timeout: 120000 },
+  async (t) => {
+    const usuario = await crearUsuarioE2E({
+      email: 'perfil.e2e@example.com',
+      name: 'Lectora Perfil',
+    });
+    const otra = await crearUsuarioE2E({
+      email: 'otra.perfil@example.com',
+      name: 'Otra Lectora',
+      password: 'OtraClave123',
+    });
+    const NUEVA_PASSWORD = 'ClaveNueva456';
+
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    await page.goto(`${baseUrl}/profile.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#user-name', { timeout: 20000 });
+    await page.waitForFunction(
+      () => document.getElementById('user-name')?.textContent !== 'Cargando…',
+      undefined,
+      { timeout: 20000 }
+    );
+
+    assert.equal((await page.locator('#user-name').innerText()).trim(), 'Lectora Perfil');
+    const desde = page.locator('#user-since');
+    await desde.waitFor({ state: 'visible', timeout: 20000 });
+    assert.match(await desde.innerText(), /^Miembro desde /);
+
+    // ---------- Edición de perfil (PUT /api/auth/profile) ----------
+    assert.equal(await page.inputValue('#profile-name'), 'Lectora Perfil');
+    const avatarUrl = `${baseUrl}/assets/img/favicon.svg`;
+    await page.fill('#profile-name', 'Lectora Renovada');
+    await page.fill('#profile-avatar', avatarUrl);
+    await page.click('#btn-profile');
+    await page.locator('.toast__texto', { hasText: 'Perfil actualizado' }).waitFor({ timeout: 20000 });
+    assert.equal((await page.locator('#user-name').innerText()).trim(), 'Lectora Renovada');
+    await page.waitForSelector('#user-avatar img', { timeout: 20000 });
+    assert.equal(await page.getAttribute('#user-avatar img', 'src'), avatarUrl);
+    await page.waitForFunction(
+      () => document.querySelector('#navbar .usuario__nombre')?.textContent === 'Lectora Renovada',
+      undefined,
+      { timeout: 20000 }
+    );
+    const { rows: perfilGuardado } = await poolMemoria.query(
+      'SELECT name, avatar_url FROM users WHERE id = $1',
+      [usuario.id]
+    );
+    assert.equal(perfilGuardado[0].name, 'Lectora Renovada');
+    assert.equal(perfilGuardado[0].avatar_url, avatarUrl);
+
+    // ---------- Validación de la nueva contraseña en el navegador ----------
+    await page.fill('#current-password', usuario.password);
+    await page.fill('#new-password', 'corta1');
+    await page.fill('#confirm-new-password', 'corta1');
+    await page.click('#btn-password');
+    await page.waitForSelector('#new-password[aria-invalid="true"]', { timeout: 10000 });
+    assert.match(await page.locator('#new-password-error').innerText(), /al menos 8 caracteres/);
+
+    // ---------- Contraseña actual incorrecta: 400 con mensaje ----------
+    await page.fill('#new-password', NUEVA_PASSWORD);
+    await page.fill('#confirm-new-password', NUEVA_PASSWORD);
+    await page.fill('#current-password', 'Incorrecta123');
+    await page.click('#btn-password');
+    const alertaPassword = page.locator('#password-form-error');
+    await alertaPassword.waitFor({ state: 'visible', timeout: 20000 });
+    assert.match(await alertaPassword.innerText(), /contraseña actual no es correcta/i);
+    assert.equal(await page.getAttribute('#current-password', 'aria-invalid'), 'true');
+
+    // ---------- Cambio correcto ----------
+    await page.fill('#current-password', usuario.password);
+    await page.click('#btn-password');
+    await page.locator('.toast__texto', { hasText: 'Contraseña actualizada' }).waitFor({ timeout: 20000 });
+    assert.equal(await page.inputValue('#current-password'), '');
+    assert.equal(await page.inputValue('#new-password'), '');
+
+    // La contraseña de otra cuenta no se tocó.
+    const { rows: otraFila } = await poolMemoria.query('SELECT password FROM users WHERE id = $1', [otra.id]);
+    assert.equal(await bcrypt.compare('OtraClave123', otraFila[0].password), true);
+
+    // ---------- Logout y re-login con la contraseña nueva ----------
+    await page.click('#navbar .js-logout');
+    const dialogoCierre = page.locator('dialog.confirmacion[open]');
+    await dialogoCierre.waitFor({ timeout: 10000 });
+    await dialogoCierre.locator('[data-accion="aceptar"]').click();
+    await page.waitForURL('**/login.html', { timeout: 20000 });
+    await page.waitForSelector('#login-form');
+
+    await page.fill('#email', usuario.email);
+    await page.fill('#password', usuario.password);
+    await page.click('#btn-login');
+    const errorLogin = page.locator('#login-error');
+    await errorLogin.waitFor({ state: 'visible', timeout: 20000 });
+    assert.match(await errorLogin.innerText(), /Correo o contraseña incorrectos/);
+
+    await page.fill('#password', NUEVA_PASSWORD);
+    await page.click('#btn-login');
+    await page.waitForURL('**/dashboard.html', { timeout: 20000 });
+
+    const sesion = await page.evaluate(async () => {
+      const respuesta = await fetch('/api/auth/me', { headers: { Accept: 'application/json' } });
+      return { status: respuesta.status, cuerpo: await respuesta.json() };
+    });
+    assert.equal(sesion.status, 200);
+    assert.match(String(sesion.cuerpo.user.created_at), /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(sesion.cuerpo.user.name, 'Lectora Renovada');
+    assert.equal(sesion.cuerpo.user.avatar_url, avatarUrl);
+
+    const { rows: hashNuevo } = await poolMemoria.query('SELECT password FROM users WHERE id = $1', [
+      usuario.id,
+    ]);
+    assert.equal(await bcrypt.compare(NUEVA_PASSWORD, hashNuevo[0].password), true);
+    assert.equal(await bcrypt.compare(usuario.password, hashNuevo[0].password), false);
+
+    assertSinErroresDePagina(diagnostico, 'perfil y cambio de contraseña');
+  }
+);

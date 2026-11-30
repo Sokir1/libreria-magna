@@ -16,7 +16,14 @@ const { ACCIONES } = auditService;
 const CLAVES_DE_SESION_NO_CONSERVADAS = new Set(['user', 'passport', 'cookie']);
 
 function usuarioDeSesion(user) {
-  return { id: user.id, name: user.name, email: user.email, role: user.role };
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    avatar_url: user.avatar_url ?? '',
+    created_at: user.created_at ?? null,
+  };
 }
 
 /**
@@ -184,6 +191,47 @@ async function updateProfile(req, res) {
   return res.json({ message: 'Perfil actualizado', user });
 }
 
+// PUT /api/auth/password
+async function updatePassword(req, res) {
+  const { currentPassword, newPassword } = req.body;
+  const userId = req.session.user.id;
+
+  // La contraseña actual se comprueba contra el hash real de la base; el
+  // cuerpo nunca puede elegir a qué usuario se le cambia la contraseña.
+  const hashActual = await authService.getPasswordHash(userId);
+  if (!hashActual) return responderError(req, res, 401, 'No hay sesión activa');
+
+  if (!(await authService.validatePassword(currentPassword, hashActual))) {
+    await auditService.registrar({
+      accion: ACCIONES.AUTH_PASSWORD_CHANGE_FAILED,
+      actorUserId: userId,
+      targetType: 'user',
+      targetId: userId,
+      metadata: { motivo: 'contraseña actual incorrecta' },
+      req,
+    });
+    return responderError(req, res, 400, 'La contraseña actual no es correcta');
+  }
+
+  const user = await authService.updatePassword(userId, newPassword);
+  if (!user) return responderError(req, res, 404, 'Usuario no encontrado');
+
+  // Igual que en login y registro: el id de sesión anterior deja de valer
+  // en cuanto cambia una credencial.
+  await regenerateSession(req);
+  req.session.user = usuarioDeSesion(user);
+
+  await auditService.registrar({
+    accion: ACCIONES.AUTH_PASSWORD_CHANGED,
+    actorUserId: userId,
+    targetType: 'user',
+    targetId: userId,
+    req,
+  });
+
+  return res.json({ message: 'Contraseña actualizada', user: req.session.user });
+}
+
 module.exports = {
   register,
   login,
@@ -191,5 +239,6 @@ module.exports = {
   me,
   googleCallback,
   updateProfile,
+  updatePassword,
   regenerateSession,
 };
