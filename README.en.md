@@ -71,8 +71,8 @@ npm start
 
 Interactive documentation lives at **http://localhost:3000/api/docs** (Swagger UI)
 and the raw document at **`/api/docs.json`**. The canonical spec is
-[docs/openapi.yaml](docs/openapi.yaml): OpenAPI 3.1.0 with **30 documented
-operations across 25 paths**, including the operational `GET /api/ready` and
+[docs/openapi.yaml](docs/openapi.yaml): OpenAPI 3.1.0 with **38 documented
+operations across 30 paths**, including the operational `GET /api/ready` and
 `GET /api/metrics` endpoints. A written reference is in [docs/API.md](docs/API.md)
 and the maintenance rules are in [docs/OPENAPI.md](docs/OPENAPI.md).
 
@@ -219,7 +219,7 @@ This is a deliberately small product. The current boundaries are explicit:
 
 | Area                    | Status                                                                                                                                                                                        |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cover images            | External URL only; no file uploads or own storage.                                                                                                                                            |
+| Cover images            | Local uploads (PNG, JPEG or WebP up to 2 MB) stored outside `frontend/` and served per book through `GET /api/books/{id}/cover`, restricted to the owner or an admin. Legacy `cover_url` values are kept.                                                  |
 | Password recovery       | Not implemented: there is no mail delivery or job queue, so a lost account is recovered through the database.                                                                                 |
 | Horizontal scaling      | Session data is shared through PostgreSQL, but rate-limit counters and Prometheus metrics live in process memory and are not aggregated across replicas.                                     |
 | Audit trail             | `audit_logs` is written next to the business operation without a shared transaction: it is best effort and never blocks the response.                                                       |

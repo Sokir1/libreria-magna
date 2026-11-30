@@ -60,6 +60,7 @@ esquemas y frontend son los de producción. El puente vive en
 | 6. Progreso de lectura | Validaciones de páginas y fechas, cálculo de porcentaje, persistencia de `pages_total`/`pages_read`/`started_at`/`finished_at` y contrato de la API con `progress_percent`. |
 | 7. Perfil             | «Miembro desde», edición de nombre/avatar, cambio de contraseña con re-login, 401 de la contraseña anterior y estadísticas anuales: tarjeta de terminados del año, comparación interanual y meta anual que cuenta solo el año en curso. |
 | 8. Estadísticas anuales | Dashboard con libros de dos años: comparación de terminados (delta), páginas totales y por año, mejor género por valoración y distribución mensual en `frontend/js/stats.js`. |
+| 9. Portadas locales | El alta rechaza un archivo que no es imagen, previsualiza un JPEG con `data:` y sube la portada; la tarjeta la muestra desde `/api/books/:id/cover` con MIME y caché privada; otro usuario recibe 404; desde la edición se borra la portada, se elimina el archivo del disco y la tarjeta vuelve al placeholder. |
 
 Las pruebas usan `node:assert/strict` y esperas explícitas de Playwright
 (`waitForSelector`, `waitForFunction`, `waitForURL`), sin `sleep` fijos.
