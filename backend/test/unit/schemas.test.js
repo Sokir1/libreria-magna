@@ -676,6 +676,8 @@ test('los catálogos exportados conservan los valores de la base', () => {
     'Terror',
     'Misterio',
     'Historia',
+    'Filosofía',
+    'Ensayo',
     'Biografía',
     'Ciencia',
     'Tecnología',

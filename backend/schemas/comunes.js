@@ -18,6 +18,8 @@ const GENEROS = Object.freeze([
   'Terror',
   'Misterio',
   'Historia',
+  'Filosofía',
+  'Ensayo',
   'Biografía',
   'Ciencia',
   'Tecnología',
