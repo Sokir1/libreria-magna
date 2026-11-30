@@ -2908,6 +2908,114 @@ code {
   }
 }
 
+/* ---------- Préstamos ---------- */
+.libro__prestamo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin: 0.45rem 0 0;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--color-borde);
+  color: var(--color-texto-suave);
+  font-size: 0.8rem;
+}
+
+.libro__prestamo--overdue {
+  color: var(--badge-abandonado-fondo);
+}
+
+.insignia--prestamo-active {
+  background: var(--badge-leyendo-fondo);
+  color: var(--badge-leyendo-texto);
+}
+
+.insignia--prestamo-overdue {
+  background: var(--badge-abandonado-fondo);
+  color: var(--badge-abandonado-texto);
+}
+
+.insignia--prestamo-returned {
+  background: var(--badge-leido-fondo);
+  color: var(--badge-leido-texto);
+}
+
+.prestamos {
+  margin-top: var(--espacio-4);
+}
+
+.prestamos__cabecera h2 {
+  margin: 0.15rem 0 0.4rem;
+  font-family: var(--fuente-titulo);
+  font-size: 1.9rem;
+}
+
+.prestamos__lista {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: var(--espacio-4);
+}
+
+.prestamo {
+  display: flex;
+  gap: var(--espacio-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-2);
+  background: var(--color-fondo-alt);
+}
+
+.prestamo--overdue {
+  border-left: 3px solid var(--badge-abandonado-fondo);
+}
+
+.prestamo--returned {
+  opacity: 0.82;
+}
+
+.prestamo__cuerpo {
+  flex: 1;
+  min-width: 0;
+}
+
+.prestamo__persona {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.prestamo__fechas,
+.prestamo__notas {
+  margin: 0.2rem 0 0;
+  color: var(--color-texto-suave);
+  font-size: 0.88rem;
+}
+
+.prestamo__notas {
+  font-style: italic;
+}
+
+.prestamo__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+@media (max-width: 640px) {
+  .prestamo {
+    flex-direction: column;
+  }
+
+  .prestamo__acciones {
+    justify-content: flex-start;
+  }
+}
+
 /* ---------- Movimiento reducido ---------- */
 @media (prefers-reduced-motion: reduce) {
   html {

@@ -272,6 +272,21 @@ const CONTRATO_V3 = {
   ],
 };
 
+/** Contrato de los préstamos: tabla e índices que usa loanService. */
+const CONTRATO_PRESTAMOS = {
+  loans: [
+    'id serial primary key',
+    'user_id integer not null references users(id) on delete cascade',
+    'book_id integer not null references books(id) on delete cascade',
+    'loaned_to varchar(120) not null',
+    'loaned_at timestamp not null default current_timestamp',
+    'due_date date not null',
+    'returned_at timestamp',
+    "notes text not null default ''",
+    'constraint loans_loaned_to_length_check check(char_length(loaned_to) between 1 and 120 and char_length(btrim(loaned_to)) > 0)',
+  ],
+};
+
 /** Índices que sostienen el listado, la búsqueda, la auditoría y las sesiones. */
 const INDICES_REQUERIDOS = {
   idx_books_user_updated: 'books',
@@ -281,6 +296,9 @@ const INDICES_REQUERIDOS = {
   idx_books_author_lower: 'books',
   idx_books_title_trgm: 'books',
   idx_books_author_trgm: 'books',
+  idx_loans_user_loaned: 'loans',
+  idx_loans_book_loaned: 'loans',
+  idx_loans_user_returned_due: 'loans',
   idx_audit_logs_actor_created: 'audit_logs',
   idx_audit_logs_action_created: 'audit_logs',
   idx_audit_logs_target: 'audit_logs',
@@ -306,7 +324,7 @@ test('initdb y database.sql declaran las mismas tablas', () => {
     'docker/initdb/01-schema.sql debe declarar exactamente las mismas tablas que database.sql'
   );
 
-  for (const requerida of Object.keys(CONTRATO_V3)) {
+  for (const requerida of [...Object.keys(CONTRATO_V3), ...Object.keys(CONTRATO_PRESTAMOS)]) {
     assert.ok(tablasDeBase.includes(requerida), `database.sql debe declarar la tabla ${requerida}`);
   }
 });
@@ -345,7 +363,7 @@ test('la migración 003 crea la misma tabla e índices de wishlist', () => {
   );
 });
 
-test('el esquema de initdb conserva el contrato v3 completo', () => {
+test('el esquema de initdb conserva el contrato completo', () => {
   for (const [nombre, sql] of [
     ['docker/initdb/01-schema.sql', initdb],
     ['backend/database/database.sql', esquema],
@@ -353,7 +371,10 @@ test('el esquema de initdb conserva el contrato v3 completo', () => {
     const tablas = extraerTablas(quitarComentarios(sql));
     const indices = extraerIndices(sql);
 
-    for (const [tabla, definiciones] of Object.entries(CONTRATO_V3)) {
+    for (const [tabla, definiciones] of Object.entries({
+      ...CONTRATO_V3,
+      ...CONTRATO_PRESTAMOS,
+    })) {
       const entradas = tablas.get(tabla);
       assert.ok(entradas, `${nombre}: falta la tabla ${tabla}`);
 
