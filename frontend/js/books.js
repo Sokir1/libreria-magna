@@ -38,6 +38,51 @@
     return error?.name === 'AbortError' || controlador?.signal?.aborted === true;
   }
 
+  function libroCard(libro, opciones = {}) {
+    const id = libro?.id;
+    const titulo = texto(libro?.title, 'Libro sin título');
+    const autor = texto(libro?.author, 'Autor desconocido');
+    const genero = texto(libro?.genre, 'General');
+    const notas = texto(libro?.notes);
+    const propietario = opciones.mostrarPropietario ? texto(libro?.owner_name) : '';
+    const enlace = id !== undefined && id !== null
+      ? `edit-item.html?id=${encodeURIComponent(id)}`
+      : 'items.html';
+
+    const acciones = opciones.acciones
+      ? (
+          '<div class="libro__acciones">' +
+          `<a class="boton-icono boton-icono--sobre" href="${enlace}" aria-label="Editar ${ui.escapeHTML(titulo)}" title="Editar libro">` +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
+          '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>' +
+          '</svg></a>' +
+          `<button class="boton-icono boton-icono--sobre boton-icono--peligro" type="button" data-accion="eliminar" data-id="${ui.escapeHTML(id)}" aria-label="Eliminar ${ui.escapeHTML(titulo)}" title="Eliminar libro">` +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
+          '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>' +
+          '</svg></button>' +
+          '</div>'
+        )
+      : '';
+
+    return (
+      '<article class="libro" data-id="' + ui.escapeHTML(id) + '">' +
+      main.portadaHTML(libro) +
+      acciones +
+      '<div class="libro__cuerpo">' +
+      `<h3 class="libro__titulo"><a href="${enlace}">${ui.escapeHTML(titulo)}</a></h3>` +
+      `<p class="libro__autor">${ui.escapeHTML(autor)}</p>` +
+      `<p class="libro__genero">${ui.escapeHTML(genero)}</p>` +
+      '<div class="libro__meta">' +
+      ui.badgeEstado(libro?.status) +
+      '<span class="libro__rating">' + ui.formatearRating(libro?.rating) + '</span>' +
+      '</div>' +
+      progresoHTML(libro) +
+      (notas ? `<p class="libro__notas">“${ui.escapeHTML(recortar(notas, 90))}”</p>` : '') +
+      (propietario ? `<p class="libro__propietario">${ui.escapeHTML(propietario)}</p>` : '') +
+      '</div></article>'
+    );
+  }
+
   /* ============================================================
      PROGRESO DE LECTURA
      ============================================================ */
@@ -88,51 +133,6 @@
       `<progress class="libro__progreso-barra" max="100" value="${porcentaje}" aria-label="Progreso de lectura: ${porcentaje} %">${porcentaje} %</progress>` +
       `<span class="libro__progreso-texto">${porcentaje} % · ${leidas} de ${total} páginas</span>` +
       '</div>'
-    );
-  }
-
-  function libroCard(libro, opciones = {}) {
-    const id = libro?.id;
-    const titulo = texto(libro?.title, 'Libro sin título');
-    const autor = texto(libro?.author, 'Autor desconocido');
-    const genero = texto(libro?.genre, 'General');
-    const notas = texto(libro?.notes);
-    const propietario = opciones.mostrarPropietario ? texto(libro?.owner_name) : '';
-    const enlace = id !== undefined && id !== null
-      ? `edit-item.html?id=${encodeURIComponent(id)}`
-      : 'items.html';
-
-    const acciones = opciones.acciones
-      ? (
-          '<div class="libro__acciones">' +
-          `<a class="boton-icono boton-icono--sobre" href="${enlace}" aria-label="Editar ${ui.escapeHTML(titulo)}" title="Editar libro">` +
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
-          '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>' +
-          '</svg></a>' +
-          `<button class="boton-icono boton-icono--sobre boton-icono--peligro" type="button" data-accion="eliminar" data-id="${ui.escapeHTML(id)}" aria-label="Eliminar ${ui.escapeHTML(titulo)}" title="Eliminar libro">` +
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">' +
-          '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>' +
-          '</svg></button>' +
-          '</div>'
-        )
-      : '';
-
-    return (
-      '<article class="libro" data-id="' + ui.escapeHTML(id) + '">' +
-      main.portadaHTML(libro) +
-      acciones +
-      '<div class="libro__cuerpo">' +
-      `<h3 class="libro__titulo"><a href="${enlace}">${ui.escapeHTML(titulo)}</a></h3>` +
-      `<p class="libro__autor">${ui.escapeHTML(autor)}</p>` +
-      `<p class="libro__genero">${ui.escapeHTML(genero)}</p>` +
-      '<div class="libro__meta">' +
-      ui.badgeEstado(libro?.status) +
-      '<span class="libro__rating">' + ui.formatearRating(libro?.rating) + '</span>' +
-      '</div>' +
-      progresoHTML(libro) +
-      (notas ? `<p class="libro__notas">“${ui.escapeHTML(recortar(notas, 90))}”</p>` : '') +
-      (propietario ? `<p class="libro__propietario">${ui.escapeHTML(propietario)}</p>` : '') +
-      '</div></article>'
     );
   }
 
