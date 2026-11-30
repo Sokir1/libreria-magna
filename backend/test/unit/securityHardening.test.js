@@ -297,9 +297,9 @@ test('la creación de libros fija el dueño desde la sesión y descarta id/user_
   assert.equal(pool.llamadas.length, 1);
 
   const [insercion] = pool.llamadas;
-  assert.match(insercion.sql, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8\)/);
-  assert.equal(insercion.params.length, 8);
-  assert.equal(insercion.params[7], USUARIO.id, 'user_id debe venir de la sesión');
+  assert.match(insercion.sql, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12\)/);
+  assert.equal(insercion.params.length, 12);
+  assert.equal(insercion.params[11], USUARIO.id, 'user_id debe venir de la sesión');
   assert.ok(!insercion.params.includes(999));
   assert.ok(!insercion.params.includes('admin'));
 });

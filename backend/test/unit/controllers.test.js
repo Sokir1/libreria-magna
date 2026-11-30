@@ -312,6 +312,55 @@ test('updateBook responde 200, 404 y 400 según el resultado del servicio', asyn
   );
 });
 
+test('updateBook traduce las restricciones CHECK de progreso a 400', async (t) => {
+  const actualizar = t.mock.method(bookService, 'updateBook', async () => {
+    const error = new Error(
+      'new row for relation "books" violates check constraint "books_pages_progress_check"'
+    );
+    error.code = '23514';
+    error.constraint = 'books_pages_progress_check';
+    throw error;
+  });
+
+  const res = crearRes();
+  await bookController.updateBook(
+    crearReq({ params: { id: '4' }, body: { pages_read: 500 }, user: USUARIO }),
+    res
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.cuerpo.error, 'Las páginas leídas no pueden superar las páginas totales');
+  assert.equal(actualizar.mock.callCount(), 1);
+
+  // Sin `constraint` (algunos drivers), el nombre en el mensaje alcanza.
+  actualizar.mock.mockImplementation(async () => {
+    const error = new Error('violates check constraint "books_reading_dates_check"');
+    error.code = '23514';
+    throw error;
+  });
+
+  const resFechas = crearRes();
+  await bookController.updateBook(
+    crearReq({ params: { id: '4' }, body: { finished_at: '2026-02-01' }, user: USUARIO }),
+    resFechas
+  );
+
+  assert.equal(resFechas.statusCode, 400);
+  assert.match(resFechas.cuerpo.error, /fecha de fin/i);
+
+  // Otras violaciones CHECK siguen siendo errores inesperados (500).
+  actualizar.mock.mockImplementation(async () => {
+    const error = new Error('check desconocido');
+    error.code = '23514';
+    throw error;
+  });
+
+  await assert.rejects(
+    () => bookController.updateBook(crearReq({ params: { id: '4' }, user: USUARIO }), crearRes()),
+    /check desconocido/
+  );
+});
+
 test('deleteBook responde 204 al eliminar y 404 cuando no existe', async (t) => {
   const eliminar = t.mock.method(bookService, 'deleteBook', async () => ({ id: 5 }));
 

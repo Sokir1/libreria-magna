@@ -64,6 +64,119 @@ const portada = z
   .max(500, 'La portada no puede superar los 500 caracteres')
   .refine(esUrlHttp, 'La portada debe ser una URL http(s) válida o quedar vacía');
 
+// ------------------------------------------------------------
+// Progreso de lectura
+// ------------------------------------------------------------
+// `pages_total` es opcional; al limpiarlo se envía null. `pages_read`
+// siempre es un entero >= 0 y vale 0 por defecto. Las fechas viajan
+// como DATE de PostgreSQL en formato AAAA-MM-DD (sin hora ni zona).
+const FORMATO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+function esFechaCalendario(valor) {
+  if (typeof valor !== 'string' || !FORMATO_FECHA.test(valor)) return false;
+  const fecha = new Date(`${valor}T00:00:00.000Z`);
+  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === valor;
+}
+
+const paginasTotales = z.preprocess(
+  (valor) => (valor === '' ? null : valor),
+  z.coerce
+    .number({ invalid_type_error: 'Las páginas totales deben ser un número entero' })
+    .int('Las páginas totales deben ser un número entero')
+    .positive('Las páginas totales deben ser mayores que cero')
+    .nullable()
+    .optional()
+);
+
+const paginasLeidas = z.preprocess(
+  (valor) => (valor === '' || valor === null ? undefined : valor),
+  z.coerce
+    .number({ invalid_type_error: 'Las páginas leídas deben ser un número entero' })
+    .int('Las páginas leídas deben ser un número entero')
+    .min(0, 'Las páginas leídas no pueden ser negativas')
+    .default(0)
+);
+
+function fechaLectura(nombre) {
+  return z.preprocess(
+    (valor) => (valor === '' ? null : valor),
+    z
+      .string({ invalid_type_error: `${nombre} debe ser una fecha AAAA-MM-DD` })
+      .refine(esFechaCalendario, `${nombre} debe ser una fecha válida con formato AAAA-MM-DD`)
+      .nullable()
+      .optional()
+  );
+}
+
+const inicioLectura = fechaLectura('La fecha de inicio');
+const finLectura = fechaLectura('La fecha de fin');
+
+const MENSAJE_PAGINAS_PROGRESO = 'Las páginas leídas no pueden superar las páginas totales';
+const MENSAJE_FECHAS_ORDEN = 'La fecha de fin no puede ser anterior a la fecha de inicio';
+const MENSAJE_FIN_SIN_INICIO = 'La fecha de fin requiere una fecha de inicio';
+
+/** Reglas compartidas: rango de páginas y orden cronológico de las fechas. */
+function validarProgreso(datos, ctx) {
+  const { pages_total, pages_read, started_at, finished_at } = datos;
+
+  if (
+    pages_total !== null &&
+    pages_total !== undefined &&
+    pages_read !== null &&
+    pages_read !== undefined &&
+    pages_read > pages_total
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['pages_read'],
+      message: MENSAJE_PAGINAS_PROGRESO,
+    });
+  }
+
+  if (started_at && finished_at && finished_at < started_at) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['finished_at'],
+      message: MENSAJE_FECHAS_ORDEN,
+    });
+  }
+}
+
+/** En el alta, una fecha de fin sin inicio es siempre inválida. */
+function validarProgresoCreacion(datos, ctx) {
+  validarProgreso(datos, ctx);
+
+  if (datos.finished_at && (datos.started_at === undefined || datos.started_at === null)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['finished_at'],
+      message: MENSAJE_FIN_SIN_INICIO,
+    });
+  }
+}
+
+/**
+ * En una actualización parcial solo se comparan los campos enviados. Si
+ * se limpia `started_at` junto con una fecha de fin, se rechaza acá; si
+ * el inicio vive en la fila, la restricción de PostgreSQL es la última
+ * defensa y el controlador traduce la violación a 400.
+ */
+function validarProgresoActualizacion(datos, ctx) {
+  validarProgreso(datos, ctx);
+
+  if (
+    Object.prototype.hasOwnProperty.call(datos, 'started_at') &&
+    datos.started_at === null &&
+    datos.finished_at
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['finished_at'],
+      message: MENSAJE_FIN_SIN_INICIO,
+    });
+  }
+}
+
 const camposLibro = {
   title: titulo,
   author: autor,
@@ -72,16 +185,22 @@ const camposLibro = {
   rating: calificacion,
   notes: notas,
   cover_url: portada,
+  pages_total: paginasTotales,
+  pages_read: paginasLeidas,
+  started_at: inicioLectura,
+  finished_at: finLectura,
 };
 
-const libroCrear = z.object({
-  ...camposLibro,
-  genre: genero.default('General'),
-  status: estado.default('por_leer'),
-  rating: calificacion.default(0),
-  notes: notas.default(''),
-  cover_url: portada.default(''),
-});
+const libroCrear = z
+  .object({
+    ...camposLibro,
+    genre: genero.default('General'),
+    status: estado.default('por_leer'),
+    rating: calificacion.default(0),
+    notes: notas.default(''),
+    cover_url: portada.default(''),
+  })
+  .superRefine(validarProgresoCreacion);
 
 const libroActualizar = z
   .object(camposLibro)
@@ -89,7 +208,8 @@ const libroActualizar = z
   .refine((datos) => Object.keys(datos).length > 0, {
     message: 'Enviá al menos un campo para actualizar',
     path: [],
-  });
+  })
+  .superRefine(validarProgresoActualizacion);
 
 const consultaListado = z.object({
   page: pagina,

@@ -111,6 +111,10 @@ Reglas:
 | Libro | `rating` | entero de 0 a 5; `0` significa sin calificar. |
 | Libro | `notes` | máximo 2000 caracteres. |
 | Libro | `cover_url` | URL `http(s)` o cadena vacía; máximo 500. |
+| Libro | `pages_total` | entero `> 0` o `null` (opcional). |
+| Libro | `pages_read` | entero `>= 0`; por defecto `0`; no puede superar `pages_total` si ambos vienen. |
+| Libro | `started_at` | fecha `AAAA-MM-DD` o `null` (opcional). |
+| Libro | `finished_at` | fecha `AAAA-MM-DD` o `null`; requiere `started_at` y no puede ser anterior. |
 | Importación | body | arreglo JSON de hasta 100 libros, cada uno con las reglas de `POST /api/books`. |
 
 Catálogo de `genre`: `General`, `Ficción`, `No ficción`, `Fantasía`,
@@ -119,7 +123,16 @@ Catálogo de `genre`: `General`, `Ficción`, `No ficción`, `Fantasía`,
 `Cómic`, `Otro`.
 
 En actualizaciones de libro todos los campos son opcionales, pero el body debe
-incluir al menos uno. Los campos no enviados conservan su valor.
+incluir al menos uno. Los campos no enviados conservan su valor. Enviar `null`
+en `pages_total`, `started_at` o `finished_at` limpia el dato.
+
+El porcentaje de progreso es un **campo calculado** que la API agrega a cada
+libro: `progress_percent` es un entero de 0 a 100
+(`round(pages_read / pages_total * 100)`) o `null` si no hay `pages_total`. No
+se guarda en la base ni reemplaza a ningún campo existente. Las fechas viajan
+como `AAAA-MM-DD`. **Completar `finished_at` no cambia `status`
+automáticamente**: el paso a `leido` se hace a mano con el campo `status`, para
+no reescribir la máquina de estados actual.
 
 ---
 
@@ -387,6 +400,11 @@ a migrar a `scope=all`. Para un usuario que no es admin, tanto `scope=all` como
       "rating": 4,
       "notes": "",
       "cover_url": "",
+      "pages_total": 496,
+      "pages_read": 128,
+      "started_at": "2026-01-10",
+      "finished_at": null,
+      "progress_percent": 26,
       "created_at": "2026-01-15T12:00:00.000Z",
       "updated_at": "2026-01-15T12:00:00.000Z",
       "owner_name": "Ana Lectora"
@@ -491,6 +509,11 @@ CSV.
       "rating": 4,
       "notes": "",
       "cover_url": "",
+      "pages_total": 496,
+      "pages_read": 128,
+      "started_at": "2026-01-10",
+      "finished_at": null,
+      "progress_percent": 26,
       "created_at": "2026-01-15T12:00:00.000Z",
       "updated_at": "2026-01-15T12:00:00.000Z"
     }
@@ -509,6 +532,12 @@ empiece con `=`, `+`, `-`, `@`, tabulador o retorno de carro se exporta con un
 apóstrofo delante (`'=SUM(...)`).
 
 **Errores:** `400` si `format` no es válido, `401` sin sesión.
+
+> La exportación CSV conserva a propósito sus columnas históricas
+> (`id,title,author,genre,status,rating,notes,cover_url,created_at,updated_at`).
+> El JSON incluye además `pages_total`, `pages_read`, `started_at`,
+> `finished_at` y `progress_percent`. El progreso no reemplaza ni renombra
+> ningún campo existente.
 
 ---
 
@@ -576,6 +605,11 @@ existencia.
     "rating": 4,
     "notes": "",
     "cover_url": "",
+    "pages_total": 496,
+    "pages_read": 128,
+    "started_at": "2026-01-10",
+    "finished_at": null,
+    "progress_percent": 26,
     "created_at": "2026-01-15T12:00:00.000Z",
     "updated_at": "2026-01-15T12:00:00.000Z",
     "owner_name": "Ana Lectora"
@@ -604,6 +638,10 @@ sesión; si el body lo incluye, se descarta.
 | `rating` | entero | No | 0 a 5; por defecto `0`. |
 | `notes` | string | No | Máximo 2000; por defecto `""`. |
 | `cover_url` | string | No | URL `http(s)` o vacía. |
+| `pages_total` | entero | No | `> 0`; `null` si no se conoce. |
+| `pages_read` | entero | No | `>= 0`; por defecto `0`; `<= pages_total` si ambos vienen. |
+| `started_at` | fecha | No | `AAAA-MM-DD`; `null` si no se registró. |
+| `finished_at` | fecha | No | `AAAA-MM-DD`; requiere `started_at` y no puede ser anterior. |
 
 **201**
 

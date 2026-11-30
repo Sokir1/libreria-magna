@@ -6,6 +6,27 @@
 const bookService = require('../services/bookService');
 const { responderError, responderLista, esDatoDemasiadoLargo } = require('./helpers');
 
+// Restricciones CHECK del progreso de lectura. Una actualización
+// parcial puede ser válida para zod y aun así chocar con la fila
+// guardada (por ejemplo, pages_read > pages_total ya existente); se
+// traduce la violación 23514 a 400 en vez de dejarla como 500.
+const MENSAJES_RESTRICCION_PROGRESO = Object.freeze({
+  books_pages_total_check: 'Las páginas totales deben ser mayores que cero',
+  books_pages_read_check: 'Las páginas leídas no pueden ser negativas',
+  books_pages_progress_check: 'Las páginas leídas no pueden superar las páginas totales',
+  books_reading_dates_check: 'La fecha de fin requiere una fecha de inicio y no puede ser anterior a ella',
+});
+
+function mensajeRestriccionProgreso(error) {
+  if (!error || error.code !== '23514') return null;
+
+  const detalle = String(error.message || '');
+  for (const [restriccion, mensaje] of Object.entries(MENSAJES_RESTRICCION_PROGRESO)) {
+    if (error.constraint === restriccion || detalle.includes(restriccion)) return mensaje;
+  }
+  return null;
+}
+
 // GET /api/books?page=&limit=&search=&status=&sort=&order=&scope=
 async function getBooks(req, res) {
   const { page, limit, q, search, status, sort, order, all, scope } = req.query;
@@ -93,6 +114,8 @@ async function importBooks(req, res) {
   try {
     resultado = await bookService.importBooks(req.session.user.id, req.body);
   } catch (error) {
+    const mensajeProgreso = mensajeRestriccionProgreso(error);
+    if (mensajeProgreso) return responderError(req, res, 400, mensajeProgreso);
     if (esDatoDemasiadoLargo(error)) {
       return responderError(req, res, 400, 'Alguno de los datos supera el largo permitido');
     }
@@ -123,6 +146,8 @@ async function createBook(req, res) {
       userId: req.session.user.id, // siempre de la sesión, nunca del body
     });
   } catch (error) {
+    const mensajeProgreso = mensajeRestriccionProgreso(error);
+    if (mensajeProgreso) return responderError(req, res, 400, mensajeProgreso);
     if (esDatoDemasiadoLargo(error)) {
       return responderError(req, res, 400, 'Alguno de los datos supera el largo permitido');
     }
@@ -143,6 +168,8 @@ async function updateBook(req, res) {
       datos: req.body,
     });
   } catch (error) {
+    const mensajeProgreso = mensajeRestriccionProgreso(error);
+    if (mensajeProgreso) return responderError(req, res, 400, mensajeProgreso);
     if (esDatoDemasiadoLargo(error)) {
       return responderError(req, res, 400, 'Alguno de los datos supera el largo permitido');
     }

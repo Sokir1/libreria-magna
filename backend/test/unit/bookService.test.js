@@ -54,7 +54,15 @@ test('getBooks usa SQL parametrizado y respeta page, limit, sort y order', async
   assert.deepEqual(consultaFilas.params, [7, 5, 5]);
 
   assert.deepEqual(resultado, {
-    rows: [{ id: 1, title: 'Dune' }],
+    rows: [
+      {
+        id: 1,
+        title: 'Dune',
+        started_at: null,
+        finished_at: null,
+        progress_percent: null,
+      },
+    ],
     total: 12,
     page: 2,
     limit: 5,
@@ -134,7 +142,10 @@ test('getBooks sigue paginando aunque limit llegue como null (modo all heredado)
   assert.match(pool.llamadas[1].sql, /LIMIT \$1 OFFSET \$2/);
   assert.deepEqual(pool.llamadas[1].params, [20, 0]);
   assert.deepEqual(resultado, {
-    rows: [{ id: 1 }, { id: 2 }],
+    rows: [
+      { id: 1, started_at: null, finished_at: null, progress_percent: null },
+      { id: 2, started_at: null, finished_at: null, progress_percent: null },
+    ],
     total: 2,
     page: 1,
     limit: 20,
@@ -172,7 +183,13 @@ test('getBookById incluye la comprobación de propiedad en el WHERE', async () =
 
   const libro = await bookService.getBookById(3, { userId: 8 });
 
-  assert.deepEqual(libro, { id: 3, title: 'Dune' });
+  assert.deepEqual(libro, {
+    id: 3,
+    title: 'Dune',
+    started_at: null,
+    finished_at: null,
+    progress_percent: null,
+  });
   assert.match(pool.llamadas[0].sql, /WHERE b\.id = \$1 AND \(\$2::boolean OR b\.user_id = \$3::integer\)/);
   assert.deepEqual(pool.llamadas[0].params, [3, false, 8]);
 });
@@ -198,13 +215,35 @@ test('createBook aplica los valores por defecto y parametriza todos los campos',
     userId: 3,
   });
 
-  assert.deepEqual(libro, { id: 1, title: 'Dune' });
+  assert.deepEqual(libro, {
+    id: 1,
+    title: 'Dune',
+    started_at: null,
+    finished_at: null,
+    progress_percent: null,
+  });
   assert.match(
     pool.llamadas[0].sql,
-    /INSERT INTO books \(title, author, genre, status, rating, notes, cover_url, user_id\)/
+    /INSERT INTO books \(\s*title, author, genre, status, rating, notes, cover_url,\s*pages_total, pages_read, started_at, finished_at, user_id\s*\)/
   );
-  assert.match(pool.llamadas[0].sql, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8\)/);
-  assert.deepEqual(pool.llamadas[0].params, ['Dune', 'Frank Herbert', 'General', 'por_leer', 0, '', '', 3]);
+  assert.match(
+    pool.llamadas[0].sql,
+    /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12\)/
+  );
+  assert.deepEqual(pool.llamadas[0].params, [
+    'Dune',
+    'Frank Herbert',
+    'General',
+    'por_leer',
+    0,
+    '',
+    '',
+    null,
+    0,
+    null,
+    null,
+    3,
+  ]);
 });
 
 test('createBook respeta los valores enviados cuando están presentes', async () => {
@@ -218,6 +257,10 @@ test('createBook respeta los valores enviados cuando están presentes', async ()
     rating: 5,
     notes: 'Excelente',
     cover_url: 'https://example.com/dune.jpg',
+    pages_total: 500,
+    pages_read: 320,
+    started_at: '2026-01-05',
+    finished_at: '2026-02-01',
     userId: 3,
   });
 
@@ -229,8 +272,87 @@ test('createBook respeta los valores enviados cuando están presentes', async ()
     5,
     'Excelente',
     'https://example.com/dune.jpg',
+    500,
+    320,
+    '2026-01-05',
+    '2026-02-01',
     3,
   ]);
+});
+
+test('getBooks calcula el porcentaje de progreso y normaliza las fechas DATE', async () => {
+  pool.setNextResult([{ total: 3 }]);
+  pool.setNextResult([
+    { id: 1, pages_total: 300, pages_read: 100 },
+    { id: 2, pages_total: null, pages_read: 0 },
+    {
+      id: 3,
+      pages_total: 200,
+      pages_read: 200,
+      started_at: new Date(2026, 0, 5),
+      finished_at: '2026-02-01',
+    },
+  ]);
+
+  const { rows } = await bookService.getBooks({ userId: 7 });
+
+  assert.equal(rows[0].progress_percent, 33);
+  assert.equal(rows[1].progress_percent, null);
+  assert.equal(rows[2].progress_percent, 100);
+  assert.equal(rows[0].started_at, null);
+  assert.equal(rows[2].started_at, '2026-01-05');
+  assert.equal(rows[2].finished_at, '2026-02-01');
+});
+
+test('getBookById redondea el porcentaje y acota páginas leídas fuera de rango', async () => {
+  pool.setNextResult([
+    {
+      id: 3,
+      pages_total: 3,
+      pages_read: 1,
+      started_at: '2026-01-05',
+      finished_at: null,
+    },
+  ]);
+
+  const libro = await bookService.getBookById(3, { userId: 8 });
+
+  assert.equal(libro.progress_percent, 33);
+  assert.equal(libro.started_at, '2026-01-05');
+  assert.equal(libro.finished_at, null);
+
+  pool.reset();
+  pool.setNextResult([{ id: 4, pages_total: 100, pages_read: 150 }]);
+  const excedido = await bookService.getBookById(4, { userId: 8 });
+  assert.equal(excedido.progress_percent, 100);
+});
+
+test('createBook devuelve el porcentaje calculado sobre la fila insertada', async () => {
+  pool.setNextResult([{ id: 5, pages_total: 400, pages_read: 100 }]);
+
+  const libro = await bookService.createBook({
+    title: 'Dune',
+    author: 'Frank Herbert',
+    userId: 3,
+  });
+
+  assert.equal(libro.progress_percent, 25);
+});
+
+test('updateBook acepta los campos de progreso y calcula el porcentaje', async () => {
+  pool.setNextResult([{ id: 5, pages_total: 400, pages_read: 100 }]);
+
+  const libro = await bookService.updateBook(5, {
+    userId: 9,
+    datos: { pages_read: 100, started_at: '2026-01-05', finished_at: '2026-02-01' },
+  });
+
+  assert.match(
+    pool.llamadas[0].sql,
+    /SET pages_read = \$1, started_at = \$2, finished_at = \$3, updated_at = CURRENT_TIMESTAMP/
+  );
+  assert.deepEqual(pool.llamadas[0].params, [100, '2026-01-05', '2026-02-01', 5, false, 9]);
+  assert.equal(libro.progress_percent, 25);
 });
 
 test('updateBook incluye user_id en el WHERE y devuelve null cuando no hay filas', async () => {
@@ -260,7 +382,13 @@ test('updateBook devuelve la fila actualizada y marca isAdmin como booleano', as
     datos: { title: 'Nuevo título' },
   });
 
-  assert.deepEqual(resultado, { id: 5, title: 'Nuevo título' });
+  assert.deepEqual(resultado, {
+    id: 5,
+    title: 'Nuevo título',
+    started_at: null,
+    finished_at: null,
+    progress_percent: null,
+  });
   assert.deepEqual(pool.llamadas[0].params, ['Nuevo título', 5, true, 9]);
 });
 
@@ -396,10 +524,14 @@ test('getBooksForExport filtra por dueño, ordena y no pagina', async () => {
 
   const filas = await bookService.getBooksForExport(5);
 
-  assert.deepEqual(filas, [{ id: 2 }, { id: 1 }]);
+  assert.deepEqual(filas, [
+    { id: 2, started_at: null, finished_at: null, progress_percent: null },
+    { id: 1, started_at: null, finished_at: null, progress_percent: null },
+  ]);
   assert.equal(pool.llamadas.length, 1);
   assert.match(pool.llamadas[0].sql, /WHERE user_id = \$1/);
   assert.match(pool.llamadas[0].sql, /ORDER BY updated_at DESC, id DESC/);
+  assert.match(pool.llamadas[0].sql, /pages_total, pages_read, started_at, finished_at/);
   assert.doesNotMatch(pool.llamadas[0].sql, /LIMIT/);
   assert.deepEqual(pool.llamadas[0].params, [5]);
 });
@@ -476,12 +608,50 @@ test('importBooks usa BEGIN/COMMIT, inserta todo y libera el cliente', async () 
   assert.deepEqual(resultado, {
     importedCount: 2,
     books: [
-      { id: 1, title: 'Dune' },
-      { id: 2, title: 'Rayuela' },
+      {
+        id: 1,
+        title: 'Dune',
+        started_at: null,
+        finished_at: null,
+        progress_percent: null,
+      },
+      {
+        id: 2,
+        title: 'Rayuela',
+        started_at: null,
+        finished_at: null,
+        progress_percent: null,
+      },
     ],
   });
-  assert.deepEqual(insertados[0], ['Dune', 'Frank Herbert', 'Ciencia ficción', 'leido', 5, '', '', 7]);
-  assert.deepEqual(insertados[1], ['Rayuela', 'Julio Cortázar', 'General', 'por_leer', 0, '', '', 7]);
+  assert.deepEqual(insertados[0], [
+    'Dune',
+    'Frank Herbert',
+    'Ciencia ficción',
+    'leido',
+    5,
+    '',
+    '',
+    null,
+    0,
+    null,
+    null,
+    7,
+  ]);
+  assert.deepEqual(insertados[1], [
+    'Rayuela',
+    'Julio Cortázar',
+    'General',
+    'por_leer',
+    0,
+    '',
+    '',
+    null,
+    0,
+    null,
+    null,
+    7,
+  ]);
   assert.equal(pool.clientes.length, 1);
   assert.equal(pool.clientes[0].liberado, true);
 });

@@ -291,6 +291,33 @@ test('los maxlength de los formularios no superan los límites de los esquemas',
   }
 });
 
+// ------------------------------------------------------------
+// Progreso de lectura
+// ------------------------------------------------------------
+test('los formularios ofrecen los campos de progreso con tipos y mínimos alineados', () => {
+  for (const pagina of PAGINAS_CON_FORMULARIO_DE_LIBRO) {
+    const html = leerPagina(pagina);
+    const total = campo(html, 'pages_total');
+    const leidas = campo(html, 'pages_read');
+
+    assert.equal(atributo(total, 'type'), 'number', `${pagina}: #pages_total debe ser numérico`);
+    assert.equal(atributo(total, 'min'), '1', `${pagina}: #pages_total debe empezar en 1`);
+    assert.equal(atributo(leidas, 'type'), 'number', `${pagina}: #pages_read debe ser numérico`);
+    assert.equal(atributo(leidas, 'min'), '0', `${pagina}: #pages_read debe empezar en 0`);
+    assert.equal(atributo(campo(html, 'started_at'), 'type'), 'date', `${pagina}: #started_at`);
+    assert.equal(atributo(campo(html, 'finished_at'), 'type'), 'date', `${pagina}: #finished_at`);
+
+    for (const errorId of [
+      'pages_total-error',
+      'pages_read-error',
+      'started_at-error',
+      'finished_at-error',
+    ]) {
+      assert.match(html, new RegExp(`id="${errorId}"`), `${pagina} debe incluir #${errorId}`);
+    }
+  }
+});
+
 test('la ayuda de notas anuncia el máximo real del backend', () => {
   const maxNotas = mayorAceptado(
     (largo) => libroCrear.safeParse({ title: 'T', author: 'A', notes: 'N'.repeat(largo) }).success

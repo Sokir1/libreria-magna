@@ -312,6 +312,7 @@ test('libroCrear acepta un libro mínimo y aplica los valores por defecto', () =
     rating: 0,
     notes: '',
     cover_url: '',
+    pages_read: 0,
   });
 });
 
@@ -455,6 +456,137 @@ test('libroActualizar rechaza campos con valores inválidos', () => {
   const issues = exigirFallo(libroActualizar, { status: 'terminado' });
 
   exigirMensajeEnCampo(issues, 'status', 'El estado debe ser uno de: por_leer, leyendo, leido, abandonado');
+});
+
+// ------------------------------------------------------------
+// Libros: progreso de lectura
+// ------------------------------------------------------------
+test('libroCrear acepta páginas y fechas con coerción y conserva AAAA-MM-DD', () => {
+  const datos = exigirExito(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    pages_total: '500',
+    pages_read: '320',
+    started_at: '2026-01-05',
+    finished_at: '2026-02-01',
+  });
+
+  assert.equal(datos.pages_total, 500);
+  assert.equal(datos.pages_read, 320);
+  assert.equal(datos.started_at, '2026-01-05');
+  assert.equal(datos.finished_at, '2026-02-01');
+});
+
+test('libroCrear acepta leer las últimas páginas sin fecha de fin', () => {
+  const datos = exigirExito(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    pages_total: 500,
+    pages_read: 500,
+  });
+
+  assert.equal(datos.pages_read, 500);
+  assert.equal(datos.finished_at, undefined);
+});
+
+test('libroCrear rechaza páginas totales no positivas o no enteras', () => {
+  const base = { title: 'Dune', author: 'Frank Herbert' };
+
+  for (const pages_total of [0, -1, 2.5, 'muchas']) {
+    exigirMensajeEnCampo(
+      exigirFallo(libroCrear, { ...base, pages_total }),
+      'pages_total',
+      pages_total === 2.5 || pages_total === 'muchas'
+        ? 'Las páginas totales deben ser un número entero'
+        : 'Las páginas totales deben ser mayores que cero'
+    );
+  }
+});
+
+test('libroCrear rechaza páginas leídas negativas o no enteras', () => {
+  const base = { title: 'Dune', author: 'Frank Herbert' };
+
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, pages_read: -1 }),
+    'pages_read',
+    'Las páginas leídas no pueden ser negativas'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, pages_read: 1.5 }),
+    'pages_read',
+    'Las páginas leídas deben ser un número entero'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, pages_read: 'unas cuantas' }),
+    'pages_read',
+    'Las páginas leídas deben ser un número entero'
+  );
+});
+
+test('libroCrear exige que las páginas leídas no superen las totales', () => {
+  const issues = exigirFallo(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    pages_total: 100,
+    pages_read: 101,
+  });
+
+  exigirMensajeEnCampo(issues, 'pages_read', 'Las páginas leídas no pueden superar las páginas totales');
+});
+
+test('libroCrear valida el calendario y el orden de las fechas', () => {
+  const base = { title: 'Dune', author: 'Frank Herbert' };
+
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, started_at: '2026-02-30' }),
+    'started_at',
+    'La fecha de inicio debe ser una fecha válida con formato AAAA-MM-DD'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, started_at: '05/01/2026' }),
+    'started_at',
+    'La fecha de inicio debe ser una fecha válida con formato AAAA-MM-DD'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, { ...base, finished_at: '2026-02-01' }),
+    'finished_at',
+    'La fecha de fin requiere una fecha de inicio'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(libroCrear, {
+      ...base,
+      started_at: '2026-02-10',
+      finished_at: '2026-02-01',
+    }),
+    'finished_at',
+    'La fecha de fin no puede ser anterior a la fecha de inicio'
+  );
+});
+
+test('libroActualizar permite limpiar páginas y fechas con null', () => {
+  assert.deepEqual(exigirExito(libroActualizar, { pages_total: null }), { pages_total: null });
+  assert.deepEqual(exigirExito(libroActualizar, { started_at: null, finished_at: null }), {
+    started_at: null,
+    finished_at: null,
+  });
+});
+
+test('libroActualizar valida el progreso solo con los campos enviados', () => {
+  exigirMensajeEnCampo(
+    exigirFallo(libroActualizar, { pages_total: 100, pages_read: 101 }),
+    'pages_read',
+    'Las páginas leídas no pueden superar las páginas totales'
+  );
+  // Sin started_at en el cuerpo, el inicio puede estar en la fila: la
+  // restricción de PostgreSQL decide y el controlador responde 400.
+  assert.deepEqual(exigirExito(libroActualizar, { finished_at: '2026-02-01' }), {
+    finished_at: '2026-02-01',
+  });
+  exigirMensajeEnCampo(
+    exigirFallo(libroActualizar, { started_at: null, finished_at: '2026-02-01' }),
+    'finished_at',
+    'La fecha de fin requiere una fecha de inicio'
+  );
 });
 
 // ------------------------------------------------------------
@@ -639,6 +771,7 @@ test('importacionLibros acepta hasta 100 libros y aplica valores por defecto', (
     rating: 0,
     notes: '',
     cover_url: '',
+    pages_read: 0,
   });
   assert.equal(datos[1].rating, 5);
 });
