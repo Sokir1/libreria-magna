@@ -45,6 +45,18 @@ Copy-Item .env.example .env
 > Si PowerShell bloquea el script por la política de ejecución, usa
 > `powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 up`.
 
+> **Portadas en un volumen creado antes de esta versión:** la imagen crea
+> `/app/backend/data/covers` con dueño `node`, pero un volumen
+> `datos_portadas` que ya existía conserva `root:root` y las subidas
+> responden `500` (`EACCES`). Repáralo sin borrar datos:
+>
+> ```powershell
+> docker compose run --rm --no-deps --user root app chown -R node:node /app/backend/data/covers
+> ```
+>
+> No uses `docker compose down -v` ni `reset` para esto: borran la base de
+> datos y también las portadas.
+
 ## Servicios y puertos
 
 | Servicio | Origen | Puerto | Función |

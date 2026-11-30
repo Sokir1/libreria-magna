@@ -913,6 +913,7 @@ Después:
 | Todos los usuarios fueron deslogueados | `SESSION_SECRET` rotado, `session` vaciada, base cambiada o `MemoryStore` reiniciado. | Revisar configuración y `session`; volver a iniciar sesión. |
 | Login responde `200` pero la siguiente petición es `401` | Cookie `Secure` sobre HTTP, `TRUST_PROXY` mal configurado o cookie descartada. | HTTPS o `NODE_ENV=development` local; revisar proxy. |
 | `403` con «Token CSRF inválido o ausente» | Token vencido, cookie `lm.csrf` ausente o `SESSION_SECRET` cambiado. | Pedir `/api/csrf-token` de nuevo y reintentar. |
+| `500` al subir una portada (`EACCES`/`Permission denied` en `/app/backend/data/covers`) | Volumen `datos_portadas` creado por una imagen anterior: quedó `root:root` y el contenedor corre como `node`. | Reparar el volumen existente: `docker compose run --rm --no-deps --user root app chown -R node:node /app/backend/data/covers`. No usar `down -v`: borra también la base y las portadas. |
 | `401`/`403` en `/api/metrics` | Sin sesión admin, token ausente o token distinto. | Sección 3.3. |
 | `relation "audit_logs" does not exist` en logs | Falta la migración 002. | Sección 5, aplicar 002. |
 | `relation "users" does not exist` | Base incorrecta o esquema no aplicado. | Verificar `DB_NAME` y ejecutar `database.sql`/migraciones. |

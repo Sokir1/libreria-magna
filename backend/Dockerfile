@@ -33,6 +33,11 @@ COPY --chown=node:node frontend ./frontend
 # docsRoutes.js resuelve la especificación con ../../docs/openapi.yaml.
 COPY --chown=node:node docs/openapi.yaml ./docs/openapi.yaml
 
+# .dockerignore excluye backend/data, así que el directorio hay que crearlo en
+# la imagen: un volumen nombrado nuevo se monta root:root y `node` no podría
+# crear los archivos de portadas (500 en la subida).
+RUN mkdir -p /app/backend/data/covers && chown -R node:node /app/backend/data
+
 WORKDIR /app/backend
 USER node
 
