@@ -1244,6 +1244,195 @@ paths:
         "500":
           $ref: "#/components/responses/ErrorInterno"
 
+  /api/books/{id}/cover:
+    parameters:
+      - $ref: "#/components/parameters/IdLibro"
+    get:
+      tags:
+        - Libros
+      operationId: getBookCover
+      summary: Obtener la portada local de un libro
+      description: |
+        Sirve el archivo de portada subido para el libro. Solo lo puede leer el
+        dueño del libro o un administrador; un libro ajeno, inexistente o sin
+        portada responde `404` para no revelar cuál de los tres casos es.
+
+        El tipo de contenido se decide por la firma del archivo guardado
+        (`image/png`, `image/jpeg` o `image/webp`). La respuesta es privada y
+        revalidable: incluye `ETag` y `Cache-Control: private, max-age=0,
+        must-revalidate`, y responde `304` si el cliente envía
+        `If-None-Match` con el ETag vigente.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Imagen de portada.
+          headers:
+            Cache-Control:
+              description: Política de caché privada y revalidable.
+              schema:
+                type: string
+            ETag:
+              description: Identificador de la versión actual del archivo.
+              schema:
+                type: string
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: La portada no cambió desde el ETag enviado.
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    post:
+      tags:
+        - Libros
+      operationId: uploadBookCover
+      summary: Subir o reemplazar la portada de un libro
+      description: |
+        Recibe la imagen cruda como cuerpo de la petición (no multipart),
+        con un máximo de **2 MB**. Acepta PNG, JPEG y WebP, pero el tipo se
+        decide por los **magic bytes** del contenido, no por la extensión ni
+        por el `Content-Type` declarado. Un cuerpo que no sea una imagen
+        válida responde `415`; uno que supere los 2 MB responde `413`.
+
+        El archivo se guarda fuera de `frontend/`, en el directorio de datos
+        del backend (`COVERS_DIR`, por defecto `backend/data/covers`), con la
+        ruta `<userId>/<bookId>.<ext>`. La base guarda solo la ruta relativa y
+        la API publica en `cover_url` el endpoint de esta misma portada. Un
+        libro ajeno responde `404` y no se escribe nada en disco. Reemplazar
+        una portada existente actualiza el archivo y el ETag.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        description: Bytes de la imagen con su Content-Type real.
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Portada guardada y libro actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - book
+                  - cover
+                properties:
+                  message:
+                    type: string
+                    const: Portada actualizada
+                  book:
+                    $ref: "#/components/schemas/Libro"
+                  cover:
+                    type: object
+                    required:
+                      - url
+                      - mime
+                      - bytes
+                    properties:
+                      url:
+                        type: string
+                        description: Endpoint que sirve la portada.
+                        example: /api/books/7/cover
+                      mime:
+                        type: string
+                        enum:
+                          - image/png
+                          - image/jpeg
+                          - image/webp
+                      bytes:
+                        type: integer
+                        description: Tamaño del archivo guardado.
+                        example: 87321
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "413":
+          description: La imagen supera el límite de 2 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              example:
+                error: La portada no puede superar los 2 MB
+        "415":
+          description: El cuerpo no tiene la firma de un PNG, JPEG o WebP.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              example:
+                error: La portada debe ser una imagen PNG, JPEG o WebP válida
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    delete:
+      tags:
+        - Libros
+      operationId: deleteBookCover
+      summary: Quitar la portada de un libro
+      description: |
+        Limpia la portada del libro y borra el archivo del disco. Requiere ser
+        dueño del libro o administrador; un libro ajeno o inexistente responde
+        `404`. Si el libro existe pero no tenía portada, responde `204` igual
+        (operación idempotente).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        "204":
+          description: Portada eliminada, sin cuerpo de respuesta.
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
   /api/wishlist:
     get:
       tags:
@@ -2339,7 +2528,10 @@ components:
         cover_url:
           type: string
           maxLength: 500
-          description: URL http(s) de la portada o cadena vacía.
+          description: >-
+            URL http(s) heredada, ruta del propio origen (por ejemplo
+            `/api/books/{id}/cover` cuando hay una portada subida) o cadena
+            vacía.
           example: https://covers.example.com/cien-anos-de-soledad.jpg
         pages_total:
           type:
@@ -2661,6 +2853,7 @@ components:
           $ref: "#/components/schemas/EstadoLectura"
         cover_url:
           type: string
+          description: URL de la portada (http(s) heredada o endpoint local) o cadena vacía.
           example: ""
         updated_at:
           type: string
@@ -3089,7 +3282,9 @@ components:
           type: string
           maxLength: 500
           default: ""
-          description: URL http(s) de la portada o cadena vacía.
+          description: >-
+            URL http(s) heredada o ruta del propio origen que empiece con `/`;
+            cadena vacía si no hay portada.
           example: https://covers.example.com/amor-tiempos-colera.jpg
         pages_total:
           type:
@@ -3151,7 +3346,9 @@ components:
         cover_url:
           type: string
           maxLength: 500
-          description: URL http(s) de la portada o cadena vacía.
+          description: >-
+            URL http(s) heredada o ruta del propio origen que empiece con `/`;
+            cadena vacía si no hay portada.
           example: https://covers.example.com/cien-anos-de-soledad.jpg
         pages_total:
           type:

@@ -136,6 +136,10 @@ const esquemaEntorno = z
     GOOGLE_CLIENT_ID: opcional(z.string().trim().min(1, 'no puede estar vacía').optional()),
     GOOGLE_CLIENT_SECRET: opcional(z.string().trim().min(1, 'no puede estar vacía').optional()),
     METRICS_TOKEN: opcional(z.string().trim().min(1, 'no puede estar vacía').optional()),
+    // Directorio donde se guardan las portadas subidas. Por defecto vive
+    // fuera de frontend/ y dentro de backend/data; las pruebas lo apuntan a
+    // un directorio temporal para no ensuciar el repositorio.
+    COVERS_DIR: opcional(z.string().trim().min(1, 'no puede estar vacía').optional()),
   })
   .superRefine((valores, ctx) => {
     const tieneId = Boolean(valores.GOOGLE_CLIENT_ID);
@@ -173,6 +177,7 @@ const resultado = esquemaEntorno.safeParse({
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
   METRICS_TOKEN: process.env.METRICS_TOKEN,
+  COVERS_DIR: process.env.COVERS_DIR,
 });
 
 function construirMensajeDeError(errorZod) {
@@ -236,6 +241,9 @@ const config = congelarProfundo({
     enabled: Boolean(valores.GOOGLE_CLIENT_ID && valores.GOOGLE_CLIENT_SECRET),
   },
   metricsToken: valores.METRICS_TOKEN || null,
+  // Las portadas subidas nunca se sirven como estáticos: se leen desde este
+  // directorio y solo después de comprobar la propiedad del libro.
+  coversDir: valores.COVERS_DIR || path.join(__dirname, '..', 'data', 'covers'),
   csrf: {
     cookieName: 'lm.csrf',
     headerName: 'x-csrf-token',

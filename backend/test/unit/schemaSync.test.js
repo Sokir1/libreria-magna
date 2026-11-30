@@ -22,10 +22,12 @@ const RAIZ = path.join(__dirname, '..', '..', '..');
 const RUTA_ESQUEMA = path.join(RAIZ, 'backend', 'database', 'database.sql');
 const RUTA_INITDB = path.join(RAIZ, 'docker', 'initdb', '01-schema.sql');
 const RUTA_MIGRACION_WISHLIST = path.join(RAIZ, 'backend', 'database', 'migrations', '003_wishlist.sql');
+const RUTA_MIGRACION_PORTADAS = path.join(RAIZ, 'backend', 'database', 'migrations', '006_portadas.sql');
 
 const esquema = fs.readFileSync(RUTA_ESQUEMA, 'utf8');
 const initdb = fs.readFileSync(RUTA_INITDB, 'utf8');
 const migracionWishlist = fs.readFileSync(RUTA_MIGRACION_WISHLIST, 'utf8');
+const migracionPortadas = fs.readFileSync(RUTA_MIGRACION_PORTADAS, 'utf8');
 
 // Los comentarios se eliminan una sola vez: un comentario con un paréntesis
 // desbalanceado no debe alterar el recuento de paréntesis del DDL.
@@ -360,6 +362,25 @@ test('la migración 003 crea la misma tabla e índices de wishlist', () => {
     comoObjeto(indicesMigracionWishlist),
     comoObjeto(indicesWishlist),
     'migrations/003_wishlist.sql debe declarar los mismos índices de wishlist que database.sql'
+  );
+});
+
+test('la migración 006 declara cover_path igual que database.sql e initdb', () => {
+  const definicion = "cover_path varchar(255) not null default ''";
+  const migracion = normalizar(migracionPortadas);
+
+  assert.match(
+    migracion,
+    /alter table books add column if not exists cover_path varchar\(255\) not null default ''/,
+    'migrations/006_portadas.sql debe agregar books.cover_path de forma idempotente'
+  );
+  assert.ok(
+    tablasEsquema.get('books').includes(definicion),
+    'database.sql debe declarar books.cover_path con el mismo tipo, NOT NULL y default'
+  );
+  assert.ok(
+    tablasInitdb.get('books').includes(definicion),
+    'docker/initdb/01-schema.sql debe declarar books.cover_path con el mismo tipo, NOT NULL y default'
   );
 });
 

@@ -4,6 +4,7 @@
 // recurso ajeno responde 404 (no se filtra si existe).
 // ============================================================
 const bookService = require('../services/bookService');
+const coverService = require('../services/coverService');
 const { responderError, responderLista, esDatoDemasiadoLargo } = require('./helpers');
 
 // Restricciones CHECK del progreso de lectura. Una actualización
@@ -189,7 +190,81 @@ async function deleteBook(req, res) {
   });
 
   if (!eliminado) return responderError(req, res, 404, 'Libro no encontrado');
+
+  // La portada vive fuera de la base: si el libro se borró, el archivo
+  // también deja de tener sentido. Best effort: el borrado del libro no
+  // falla porque un archivo ya no exista.
+  if (eliminado.cover_path) {
+    await coverService.borrarArchivoPortada(eliminado.cover_path).catch((error) => {
+      req.log?.warn({ err: error, libroId: eliminado.id }, 'No se pudo borrar el archivo de portada');
+    });
+  }
+
   // 204 sin cuerpo: el cliente (frontend/js/api.js) ya trata 204 como exito vacio.
+  return res.status(204).end();
+}
+
+// GET /api/books/:id/cover
+async function getCover(req, res) {
+  const user = req.session.user;
+  const portada = await coverService.obtenerPortada(req.params.id, {
+    userId: user.id,
+    isAdmin: user.role === 'admin',
+  });
+
+  if (!portada) return responderError(req, res, 404, 'Portada no encontrada');
+
+  // La portada es privada: puede cachearse en el navegador del dueño, pero
+  // debe revalidarse para que un reemplazo se vea de inmediato. El ETag se
+  // calcula con tamaño y mtime del archivo.
+  res.setHeader('Content-Type', portada.mime);
+  res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+  res.setHeader('Content-Disposition', `inline; filename="portada.${portada.extension}"`);
+  res.setHeader('ETag', portada.etag);
+
+  if (req.headers['if-none-match'] === portada.etag) {
+    return res.status(304).end();
+  }
+
+  res.setHeader('Content-Length', portada.buffer.length);
+  return res.end(portada.buffer);
+}
+
+// POST /api/books/:id/cover
+async function uploadCover(req, res) {
+  const user = req.session.user;
+
+  const portada = await coverService.guardarPortada(req.params.id, {
+    userId: user.id,
+    isAdmin: user.role === 'admin',
+    buffer: req.body,
+  });
+
+  const book = await bookService.getBookById(req.params.id, {
+    userId: user.id,
+    isAdmin: user.role === 'admin',
+  });
+
+  return res.status(200).json({
+    message: 'Portada actualizada',
+    book,
+    cover: {
+      url: `/api/books/${portada.bookId}/cover`,
+      mime: portada.mime,
+      bytes: req.body.length,
+    },
+  });
+}
+
+// DELETE /api/books/:id/cover
+async function deleteCover(req, res) {
+  const user = req.session.user;
+  const eliminada = await coverService.eliminarPortada(req.params.id, {
+    userId: user.id,
+    isAdmin: user.role === 'admin',
+  });
+
+  if (!eliminada) return responderError(req, res, 404, 'Libro no encontrado');
   return res.status(204).end();
 }
 
@@ -203,4 +278,7 @@ module.exports = {
   createBook,
   updateBook,
   deleteBook,
+  getCover,
+  uploadCover,
+  deleteCover,
 };

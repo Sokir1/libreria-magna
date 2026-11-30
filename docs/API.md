@@ -110,7 +110,9 @@ Reglas:
 | Libro | `status` | `por_leer`, `leyendo`, `leido` o `abandonado`. |
 | Libro | `rating` | entero de 0 a 5; `0` significa sin calificar. |
 | Libro | `notes` | máximo 2000 caracteres. |
-| Libro | `cover_url` | URL `http(s)` o cadena vacía; máximo 500. |
+| Libro | `cover_url` | URL `http(s)` heredada, ruta local que empiece con `/` (por ejemplo la que devuelve una portada subida) o cadena vacía; máximo 500. |
+| Libro | `cover_path` | Solo interno: ruta relativa de la portada subida; nunca se acepta ni se expone por la API. |
+| Portada | archivo | PNG, JPEG o WebP de hasta 2 MB; el tipo se decide por magic bytes. |
 | Libro | `pages_total` | entero `> 0` o `null` (opcional). |
 | Libro | `pages_read` | entero `>= 0`; por defecto `0`; no puede superar `pages_total` si ambos vienen. |
 | Libro | `started_at` | fecha `AAAA-MM-DD` o `null` (opcional). |
@@ -158,15 +160,18 @@ no reescribir la máquina de estados actual.
 | 16 | `POST` | `/api/books` | Sesión |
 | 17 | `PUT` | `/api/books/:id` | Sesión + propietario o admin |
 | 18 | `DELETE` | `/api/books/:id` | Sesión + propietario o admin |
-| 19 | `GET` | `/api/wishlist` | Sesión |
-| 20 | `POST` | `/api/wishlist` | Sesión |
-| 21 | `PUT` | `/api/wishlist/:id` | Sesión + propietario |
-| 22 | `DELETE` | `/api/wishlist/:id` | Sesión + propietario |
-| 23 | `GET` | `/api/users` | Admin |
-| 24 | `PUT` | `/api/users/:id/role` | Admin |
-| 25 | `DELETE` | `/api/users/:id` | Admin |
-| 26 | `GET` | `/api/ready` | Pública |
-| 27 | `GET` | `/api/metrics` | Admin o `METRICS_TOKEN` |
+| 19 | `GET` | `/api/books/:id/cover` | Sesión + propietario o admin |
+| 20 | `POST` | `/api/books/:id/cover` | Sesión + propietario o admin |
+| 21 | `DELETE` | `/api/books/:id/cover` | Sesión + propietario o admin |
+| 22 | `GET` | `/api/wishlist` | Sesión |
+| 23 | `POST` | `/api/wishlist` | Sesión |
+| 24 | `PUT` | `/api/wishlist/:id` | Sesión + propietario |
+| 25 | `DELETE` | `/api/wishlist/:id` | Sesión + propietario |
+| 26 | `GET` | `/api/users` | Admin |
+| 27 | `PUT` | `/api/users/:id/role` | Admin |
+| 28 | `DELETE` | `/api/users/:id` | Admin |
+| 29 | `GET` | `/api/ready` | Pública |
+| 30 | `GET` | `/api/metrics` | Admin o `METRICS_TOKEN` |
 
 Además de esas rutas de negocio, el proceso expone `GET /api/csrf-token`,
 `GET /api/docs` (Swagger UI) y `GET /api/docs.json`. La referencia interactiva
@@ -740,7 +745,78 @@ no es propio.
 
 ---
 
-## 4. Lista de deseos
+## 4. Portadas locales
+
+La portada de un libro se sube como archivo local, no como URL externa: la CSP
+solo permite imágenes del propio origen (`img-src 'self' data:`). El servidor
+valida el contenido por **magic bytes** (PNG, JPEG o WebP), impone un máximo de
+**2 MB** y guarda el archivo en el directorio de datos del backend
+(`COVERS_DIR`, por defecto `backend/data/covers`) con la ruta
+`<userId>/<bookId>.<ext>`, fuera de `frontend/`. En la tabla `books` solo queda
+la ruta relativa (`cover_path`), que no se expone por la API; cuando existe, las
+respuestas publican en `cover_url` el endpoint `/api/books/:id/cover`.
+
+Todas las rutas exigen sesión y comprueban la propiedad del libro. Un libro
+ajeno responde `404`, igual que uno inexistente, para no filtrar su existencia.
+
+### `POST /api/books/:id/cover`
+
+Sube o reemplaza la portada. El cuerpo es la **imagen cruda** (no multipart);
+el `Content-Type` debe ser `image/png`, `image/jpeg` o `image/webp`, aunque el
+tipo real se decide por los bytes. Reemplazar una portada borra el archivo
+anterior, incluso si cambia la extensión. Requiere token CSRF.
+
+```powershell
+curl.exe -X POST http://localhost:3000/api/books/7/cover `
+  -H "Content-Type: image/png" `
+  --cookie "lm.sid=<sesión>" -H "x-csrf-token: <token>" `
+  --data-binary "@portada.png"
+```
+
+**200**
+
+```json
+{
+  "message": "Portada actualizada",
+  "book": { "id": 7, "title": "Cien años de soledad", "cover_url": "/api/books/7/cover", "...": "..." },
+  "cover": { "url": "/api/books/7/cover", "mime": "image/png", "bytes": 87321 }
+}
+```
+
+**Errores:** `400` si falta el cuerpo o no es binario, `401` sin sesión, `403`
+sin token CSRF, `404` si el libro no existe o es ajeno, `413` si supera los
+2 MB, `415` si el contenido no tiene la firma de PNG, JPEG o WebP.
+
+### `GET /api/books/:id/cover`
+
+Sirve el archivo con el `Content-Type` detectado al guardarlo. La respuesta es
+privada y revalidable:
+
+- `Cache-Control: private, max-age=0, must-revalidate`
+- `ETag` débil basado en tamaño y fecha del archivo
+- `Content-Disposition: inline; filename="portada.<ext>"`
+
+Si el cliente envía `If-None-Match` con el ETag vigente, responde `304` sin
+cuerpo.
+
+**200** — bytes de la imagen.
+
+**Errores:** `400` si `id` no es válido, `401` sin sesión, `404` si el libro no
+existe, es ajeno o no tiene portada.
+
+### `DELETE /api/books/:id/cover`
+
+Limpia `cover_path` y borra el archivo del disco. Es idempotente: si el libro
+existe pero no tenía portada, también responde `204`. Requiere token CSRF.
+
+**204** (sin cuerpo)
+
+**Errores:** `400` si `id` no es válido, `401` sin sesión, `403` sin token CSRF,
+`404` si el libro no existe o es ajeno.
+
+---
+
+## 5. Lista de deseos
 
 Separa los libros que se quieren comprar del catálogo de libros que ya se
 tienen. Todas las rutas exigen sesión y trabajan solo con los ítems del usuario
@@ -843,7 +919,7 @@ no es propio.
 
 ---
 
-## 5. Administración de usuarios
+## 6. Administración de usuarios
 
 Todas las rutas requieren rol `admin`: `401` sin sesión y `403` con rol
 insuficiente.
@@ -922,7 +998,7 @@ eliminarse a sí mismo.
 
 ---
 
-## 6. Compatibilidad y evolución del contrato
+## 7. Compatibilidad y evolución del contrato
 
 1. **Listados paginados.** `GET /api/books` y `GET /api/books/search` devuelven
    `{ data, meta }`; `GET /api/users` también. Los alias `books` y `users` se
