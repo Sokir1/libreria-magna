@@ -418,14 +418,36 @@ test('libroCrear rechaza título y autor ausentes', () => {
   exigirMensajeEnCampo(issues, 'author', 'El autor es obligatorio');
 });
 
-test('libroCrear rechaza una portada que no es URL http(s)', () => {
+test('libroCrear rechaza una portada que no es URL http(s) ni ruta local', () => {
   const issues = exigirFallo(libroCrear, {
     title: 'Dune',
     author: 'Frank Herbert',
     cover_url: 'javascript:alert(1)',
   });
 
-  exigirMensajeEnCampo(issues, 'cover_url', 'La portada debe ser una URL http(s) válida o quedar vacía');
+  exigirMensajeEnCampo(
+    issues,
+    'cover_url',
+    'La portada debe ser una URL http(s), una ruta local que empiece con / o quedar vacía'
+  );
+});
+
+test('libroCrear acepta las rutas locales que devuelve el endpoint de portada', () => {
+  for (const cover_url of ['/api/books/7/cover', '/assets/img/portadas/dune.jpg']) {
+    const datos = exigirExito(libroCrear, {
+      title: 'Dune',
+      author: 'Frank Herbert',
+      cover_url,
+    });
+    assert.equal(datos.cover_url, cover_url);
+  }
+
+  // El doble slash apunta a otro origen y debe seguir rechazándose.
+  exigirFallo(libroCrear, {
+    title: 'Dune',
+    author: 'Frank Herbert',
+    cover_url: '//evil.example.com/portada.png',
+  });
 });
 
 test('libroCrear descarta campos desconocidos como id y user_id', () => {

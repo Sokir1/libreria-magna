@@ -203,6 +203,31 @@ test('getBookById permite administradores y devuelve null si no hay fila', async
   assert.deepEqual(pool.llamadas[0].params, [3, true, 8]);
 });
 
+test('getBookById expone cover_url propio y oculta cover_path cuando hay portada subida', async () => {
+  pool.setNextResult([
+    {
+      id: 3,
+      title: 'Dune',
+      cover_path: '8/3.png',
+      cover_url: 'https://heredada.example.com/dune.jpg',
+    },
+  ]);
+
+  const libro = await bookService.getBookById(3, { userId: 8 });
+
+  assert.equal(libro.cover_url, '/api/books/3/cover');
+  assert.equal(Object.prototype.hasOwnProperty.call(libro, 'cover_path'), false);
+});
+
+test('getBookById conserva la cover_url heredada cuando no hay portada subida', async () => {
+  pool.setNextResult([{ id: 3, title: 'Dune', cover_url: 'https://example.com/dune.jpg' }]);
+
+  const libro = await bookService.getBookById(3, { userId: 8 });
+
+  assert.equal(libro.cover_url, 'https://example.com/dune.jpg');
+  assert.equal(Object.prototype.hasOwnProperty.call(libro, 'cover_path'), false);
+});
+
 // ------------------------------------------------------------
 // Altas y modificaciones
 // ------------------------------------------------------------
@@ -686,6 +711,7 @@ test('getBooksForExport filtra por dueño, ordena y no pagina', async () => {
   assert.match(pool.llamadas[0].sql, /WHERE user_id = \$1/);
   assert.match(pool.llamadas[0].sql, /ORDER BY updated_at DESC, id DESC/);
   assert.match(pool.llamadas[0].sql, /pages_total, pages_read, started_at, finished_at/);
+  assert.match(pool.llamadas[0].sql, /cover_path/, 'La exportación debe resolver la portada subida');
   assert.doesNotMatch(pool.llamadas[0].sql, /LIMIT/);
   assert.deepEqual(pool.llamadas[0].params, [5]);
 });

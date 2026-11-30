@@ -26,9 +26,17 @@ process.env.SESSION_SECRET = 'e2e-libreria-magna-secreto-de-pruebas-2026';
 
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const bcrypt = require('bcrypt');
 const { newDb, DataType } = require('pg-mem');
 const { chromium } = require('playwright-core');
+
+// Las portadas se escriben en un directorio temporal, nunca en el repo.
+// config/env.js lee COVERS_DIR al cargarse, así que se define antes de app.js.
+const DIRECTORIO_PORTADAS_E2E = fs.mkdtempSync(path.join(os.tmpdir(), 'lm-e2e-portadas-'));
+process.env.COVERS_DIR = DIRECTORIO_PORTADAS_E2E;
 
 const app = require('../../app');
 const db = require('../../config/db');
@@ -218,6 +226,7 @@ async function crearEsquema() {
       rating INTEGER NOT NULL DEFAULT 0,
       notes TEXT NOT NULL DEFAULT '',
       cover_url VARCHAR(500) NOT NULL DEFAULT '',
+      cover_path VARCHAR(255) NOT NULL DEFAULT '',
       pages_total INTEGER,
       pages_read INTEGER NOT NULL DEFAULT 0,
       started_at DATE,
@@ -439,6 +448,9 @@ before(
 
 beforeEach(async () => {
   await limpiarBase();
+  // Cada test arranca con el directorio de portadas vacío.
+  fs.rmSync(DIRECTORIO_PORTADAS_E2E, { recursive: true, force: true });
+  fs.mkdirSync(DIRECTORIO_PORTADAS_E2E, { recursive: true });
 });
 
 after(async () => {
@@ -449,6 +461,7 @@ after(async () => {
   await poolE2E.end().catch(() => {});
   db.resetPoolForTests();
   await db.end().catch(() => {});
+  fs.rmSync(DIRECTORIO_PORTADAS_E2E, { recursive: true, force: true });
 });
 
 test(
@@ -1287,5 +1300,159 @@ test(
     assert.match(await page.locator('#stats-streak').innerText(), /Racha actual|Sin racha activa/);
 
     assertSinErroresDePagina(diagnostico, 'estadísticas anuales');
+  }
+);
+
+test(
+  '9. portada local: subir desde el alta, verla en la tarjeta y quitarla desde la edición',
+  { timeout: 120000 },
+  async (t) => {
+    const usuario = await crearUsuarioE2E({
+      email: 'portadas.e2e@example.com',
+      name: 'Lectora Portadas',
+    });
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    await page.goto(`${baseUrl}/create-item.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#book-form');
+
+    // Un archivo que no es imagen se rechaza en el navegador, sin enviar.
+    await page.fill('#title', 'Meditaciones ilustradas');
+    await page.fill('#author', 'Marco Aurelio');
+    await page.setInputFiles('#cover_file', {
+      name: 'portada.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('esto no es una imagen'),
+    });
+    await page.waitForSelector('#cover_file[aria-invalid="true"]', { timeout: 10000 });
+    assert.match(await page.locator('#cover_file-error').innerText(), /PNG, JPEG o WebP/);
+
+    // Una imagen real se previsualiza y viaja con el alta.
+    const rutaJpg = path.join(
+      __dirname,
+      '..',
+      '..',
+      '..',
+      'frontend',
+      'assets',
+      'img',
+      'portadas',
+      'arte-guerra.jpg'
+    );
+    await page.setInputFiles('#cover_file', rutaJpg);
+    await page.waitForFunction(
+      () => String(document.querySelector('#portada-preview')?.src || '').startsWith('data:image/'),
+      undefined,
+      { timeout: 10000 }
+    );
+    await page.click('#btn-guardar');
+    await page.waitForURL('**/items.html', { timeout: 20000 });
+    await esperarLibros(page, 1);
+
+    // La tarjeta muestra la portada servida por la API, no el placeholder.
+    await page.waitForFunction(
+      () => {
+        const imagen = document.querySelector('#books-container .portada__imagen');
+        return (
+          imagen !== null &&
+          imagen.complete &&
+          imagen.naturalWidth > 0 &&
+          /\/api\/books\/\d+\/cover$/.test(imagen.src)
+        );
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+
+    const { rows } = await poolMemoria.query('SELECT id, cover_path, cover_url FROM books WHERE title = $1', [
+      'Meditaciones ilustradas',
+    ]);
+    assert.equal(rows.length, 1);
+    const libro = rows[0];
+    assert.match(libro.cover_path, new RegExp(`^${usuario.id}/${libro.id}\\.(jpg|png|webp)$`));
+    assert.equal(libro.cover_url, '', 'La URL heredada no se usa para la portada subida');
+    assert.equal(fs.existsSync(path.join(DIRECTORIO_PORTADAS_E2E, libro.cover_path)), true);
+
+    // La respuesta trae el MIME del archivo y una caché privada.
+    const respuesta = await page.evaluate(async (id) => {
+      const respuestaPortada = await fetch(`/api/books/${id}/cover`);
+      return {
+        status: respuestaPortada.status,
+        tipo: respuestaPortada.headers.get('content-type'),
+        cache: respuestaPortada.headers.get('cache-control'),
+      };
+    }, libro.id);
+    assert.equal(respuesta.status, 200);
+    assert.equal(respuesta.tipo, 'image/jpeg');
+    assert.match(respuesta.cache, /private/);
+
+    // Otro usuario no ve la portada: la propiedad responde 404.
+    const otra = await crearUsuarioE2E({
+      email: 'ajena.portadas@example.com',
+      name: 'Otra Lectora',
+    });
+    const contextoAjeno = await crearContexto();
+    t.after(() => contextoAjeno.close());
+    const pageAjeno = await contextoAjeno.newPage();
+    await iniciarSesion(pageAjeno, otra.email, otra.password);
+    const statusAjeno = await pageAjeno.evaluate(
+      async (id) => (await fetch(`/api/books/${id}/cover`)).status,
+      libro.id
+    );
+    assert.equal(statusAjeno, 404);
+
+    // En edición, la vista previa usa la portada actual y el botón la borra.
+    await page.goto(`${baseUrl}/edit-item.html?id=${libro.id}`, { waitUntil: 'load' });
+    await page.waitForSelector('#form-editar:not([hidden])', { timeout: 20000 });
+    await page.waitForFunction(
+      () => {
+        const imagen = document.querySelector('#portada-preview');
+        return (
+          imagen !== null &&
+          imagen.complete &&
+          imagen.naturalWidth > 0 &&
+          /\/api\/books\/\d+\/cover$/.test(imagen.src)
+        );
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+
+    await page.click('#btn-quitar-portada');
+    const dialogo = page.locator('dialog.confirmacion[open]');
+    await dialogo.waitFor({ timeout: 10000 });
+    await dialogo.locator('[data-accion="aceptar"]').click();
+
+    await page.waitForFunction(
+      () =>
+        String(document.querySelector('#portada-preview')?.src || '').endsWith('/portada-placeholder.svg'),
+      undefined,
+      { timeout: 20000 }
+    );
+    assert.equal(await page.locator('#btn-quitar-portada').isHidden(), true);
+    assert.equal(fs.existsSync(path.join(DIRECTORIO_PORTADAS_E2E, libro.cover_path)), false);
+
+    const { rows: sinPortada } = await poolMemoria.query('SELECT cover_path FROM books WHERE id = $1', [
+      libro.id,
+    ]);
+    assert.equal(sinPortada[0].cover_path, '');
+
+    // El catálogo vuelve al placeholder cuando no hay portada.
+    await page.goto(`${baseUrl}/items.html`, { waitUntil: 'load' });
+    await esperarLibros(page, 1);
+    await page.waitForFunction(
+      () =>
+        String(document.querySelector('#books-container .portada__imagen')?.src || '').endsWith(
+          '/portada-placeholder.svg'
+        ),
+      undefined,
+      { timeout: 20000 }
+    );
+
+    assertSinErroresDePagina(diagnostico, 'portada local');
   }
 );

@@ -391,6 +391,19 @@ test('las respuestas no exponen X-Powered-By y aplican las cabeceras de Helmet',
   }
 
   assert.equal(csp.includes('unsafe-eval'), false, 'La CSP no debe permitir eval');
+  // Las portadas subidas se sirven del mismo origen (/api/books/:id/cover):
+  // img-src debe permitir 'self' y no abrir orígenes externos ni comodines.
+  const directivaImagenes = csp
+    .split(';')
+    .map((directiva) => directiva.trim())
+    .find((directiva) => directiva.startsWith('img-src'));
+  assert.ok(directivaImagenes, 'La CSP debe declarar img-src');
+  assert.match(directivaImagenes, /'self'/, 'img-src debe permitir el propio origen');
+  assert.doesNotMatch(
+    directivaImagenes,
+    /https?:|\*/,
+    'img-src no debe abrir orígenes externos ni comodines para las portadas locales'
+  );
   assert.equal(salud.headers['x-frame-options'], 'SAMEORIGIN');
   assert.equal(salud.headers['cross-origin-resource-policy'], 'same-origin');
   assert.equal(
