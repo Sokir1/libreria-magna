@@ -403,11 +403,11 @@ test('getUsers devuelve la página de usuarios con metadatos', async (t) => {
   assert.equal(res.cuerpo.meta.total, 1);
 });
 
-test('updateRole audita el rol anterior y responde 404 si el usuario no existe', async (t) => {
+test('updateRole audita el rol anterior y traduce guard, 400 y 404', async (t) => {
   const buscar = t.mock.method(authService, 'findUserById', async () => ({ id: 8, role: 'user' }));
-  const actualizar = t.mock.method(authService, 'updateUserRole', async () => ({
-    id: 8,
-    role: 'admin',
+  const guardar = t.mock.method(authService, 'cambiarRolConGuarda', async () => ({
+    guardado: true,
+    usuario: { id: 8, role: 'admin' },
   }));
   const auditar = t.mock.method(auditService, 'registrar', async () => true);
 
@@ -421,9 +421,33 @@ test('updateRole audita el rol anterior y responde 404 si el usuario no existe',
   assert.equal(auditar.mock.calls[0].arguments[0].metadata.previous_role, 'user');
   assert.equal(auditar.mock.calls[0].arguments[0].metadata.role, 'admin');
   assert.equal(auditar.mock.calls[0].arguments[0].actorUserId, ADMIN.id);
+  assert.deepEqual(guardar.mock.calls[0].arguments, [8, 'admin']);
 
+  // No puede cambiarse el rol a sí mismo.
+  const resPropio = crearRes();
+  await userController.updateRole(
+    crearReq({ params: { id: String(ADMIN.id) }, body: { role: 'user' }, user: ADMIN }),
+    resPropio
+  );
+
+  assert.equal(resPropio.statusCode, 400);
+  assert.equal(guardar.mock.callCount(), 1, 'el auto-cambio no llega al servicio');
+
+  // El guard atómico rechaza la baja del último admin.
+  guardar.mock.mockImplementation(async () => ({ guardado: false, usuario: null }));
+  const res409 = crearRes();
+  await userController.updateRole(
+    crearReq({ params: { id: '8' }, body: { role: 'user' }, user: ADMIN }),
+    res409
+  );
+
+  assert.equal(res409.statusCode, 409);
+  assert.equal(res409.cuerpo.error, 'No puedes quitar el último administrador.');
+  assert.equal(auditar.mock.callCount(), 1, 'no audita un cambio que no ocurrió');
+
+  // Sin fila y sin guarda: 404.
   buscar.mock.mockImplementation(async () => null);
-  actualizar.mock.mockImplementation(async () => null);
+  guardar.mock.mockImplementation(async () => ({ guardado: true, usuario: null }));
   const res404 = crearRes();
   await userController.updateRole(
     crearReq({ params: { id: '99' }, body: { role: 'admin' }, user: ADMIN }),

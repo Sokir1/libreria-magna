@@ -152,6 +152,34 @@ test('la revocación no toca sesiones anónimas ni de otros usuarios', { skip },
   assert.equal(anonimasDespues[0].total, anonimasAntes[0].total);
 });
 
+test('dos degradaciones concurrentes no dejan la aplicación sin admins', { skip }, async () => {
+  const emailA = emailUnico('admin-concurrente-a');
+  const emailB = emailUnico('admin-concurrente-b');
+  const adminA = await crearUsuario({ email: emailA, role: 'admin' });
+  const adminB = await crearUsuario({ email: emailB, role: 'admin' });
+
+  const clienteA = crearCliente(app);
+  const clienteB = crearCliente(app);
+  assert.equal((await clienteA.iniciarSesion(emailA, passwordPorDefecto)).status, 200);
+  assert.equal((await clienteB.iniciarSesion(emailB, passwordPorDefecto)).status, 200);
+
+  // Se degradan mutuamente en paralelo: el guard bloquea las filas de admin
+  // en orden fijo, así que una transacción termina y la otra ve el conteo 1.
+  const [respuestaA, respuestaB] = await Promise.all([
+    clienteA.put(`/api/users/${adminB.id}/role`, { role: 'user' }),
+    clienteB.put(`/api/users/${adminA.id}/role`, { role: 'user' }),
+  ]);
+
+  assert.deepEqual(
+    [respuestaA.status, respuestaB.status].sort(),
+    [200, 409],
+    `respuestas: ${respuestaA.status}/${respuestaB.status}`
+  );
+
+  const { rows } = await consulta("SELECT count(*)::int AS total FROM users WHERE role = 'admin'");
+  assert.equal(rows[0].total, 1, 'debe quedar exactamente un administrador');
+});
+
 test('un rol degradado se rechaza de inmediato sin volver a iniciar sesión', { skip }, async () => {
   const email = emailUnico('degradado');
   const usuario = await crearUsuario({ email, role: 'admin' });
