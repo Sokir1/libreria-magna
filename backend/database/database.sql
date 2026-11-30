@@ -12,6 +12,9 @@
 --   database/migrations/001_indices_y_restricciones.sql
 --   database/migrations/002_alinear_usuarios_y_auditoria.sql
 --   database/migrations/003_wishlist.sql
+--   database/migrations/004_prestamos.sql
+--   database/migrations/005_progreso_lectura.sql
+--   database/migrations/006_portadas.sql
 --
 -- El nombre interno de la base (`libreria_pablito`) se conserva por
 -- compatibilidad con la versión académica del proyecto.
@@ -79,6 +82,9 @@ CREATE TABLE IF NOT EXISTS books (
   rating INTEGER NOT NULL DEFAULT 0,
   notes TEXT NOT NULL DEFAULT '',
   cover_url VARCHAR(500) NOT NULL DEFAULT '',
+  -- Ruta relativa de la portada subida, dentro del directorio de datos
+  -- del backend (por ejemplo 7/42.png). Vacía si no hay archivo local.
+  cover_path VARCHAR(255) NOT NULL DEFAULT '',
   -- Progreso de lectura: páginas y fechas. Son opcionales para que los
   -- libros existentes sigan siendo válidos sin backfill.
   pages_total INTEGER,
@@ -128,7 +134,9 @@ COMMENT ON COLUMN books.rating IS
 COMMENT ON COLUMN books.notes IS
   'Nota personal breve; cadena vacía si no hay nota.';
 COMMENT ON COLUMN books.cover_url IS
-  'URL opcional de la portada; cadena vacía si no hay imagen.';
+  'URL opcional de la portada; cadena vacía si no hay imagen. Con una portada subida, la API expone acá el endpoint GET /api/books/{id}/cover.';
+COMMENT ON COLUMN books.cover_path IS
+  'Ruta relativa del archivo de portada dentro del directorio de datos (usuario/libro.ext); cadena vacía si no hay portada subida.';
 COMMENT ON COLUMN books.pages_total IS
   'Total de páginas de la edición; NULL si no se conoce.';
 COMMENT ON COLUMN books.pages_read IS

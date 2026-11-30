@@ -62,7 +62,7 @@ npm start
 ## API
 
 Documentación navegable en **http://localhost:3000/api/docs** (Swagger UI) y
-referencia en Markdown en [docs/API.md](docs/API.md). Hay 30 operaciones
+referencia en Markdown en [docs/API.md](docs/API.md). Hay 38 operaciones
 documentadas en [docs/openapi.yaml](docs/openapi.yaml).
 
 ![Swagger UI de la API](docs/screenshots/api-swagger.png)
@@ -188,10 +188,13 @@ volver a sembrar solo lo demo. Detalle: [docs/DATOS-DEMO.md](docs/DATOS-DEMO.md)
 
 ## Alcance y deuda técnica
 
-- Las portadas aceptan URL externa; no hay subida de archivos.
+- Las portadas se suben como archivo local (PNG, JPEG o WebP, máximo 2 MB) y se
+  guardan fuera de `frontend/`, en el directorio de datos del backend. La API las
+  sirve en `/api/books/:id/cover` solo al dueño del libro o a un administrador;
+  `cover_url` se conserva para portadas heredadas.
 - El frontend sirve fuentes, estilos, scripts e imágenes desde `frontend/assets`;
-  no usa CDNs y la CSP no declara orígenes externos. Las portadas con URL externa
-  muestran el marcador local.
+  no usa CDNs y la CSP no declara orígenes externos. Las portadas externas
+  heredadas muestran el marcador local; la vista previa de la subida usa `data:`.
 - Los eventos de auditoría se guardan sin transacción junto a la operación de
   negocio: son *best effort* y nunca bloquean la respuesta.
 - Las métricas de `/api/metrics` y los límites de peticiones viven en memoria del

@@ -84,11 +84,19 @@ function calcularProgreso(pagesRead, pagesTotal) {
   return Math.round((acotadas / total) * 100);
 }
 
-/** Agrega a una fila de books el porcentaje calculado y fechas ISO. */
+/**
+ * Agrega a una fila de books el porcentaje calculado y fechas ISO.
+ * `cover_path` es interno: nunca se expone. Si hay portada subida, la API
+ * publica en `cover_url` el endpoint que la sirve con control de acceso; si
+ * no, se conserva la URL heredada del libro.
+ */
 function conProgreso(fila) {
   if (!fila) return fila;
+  const { cover_path: coverPath, ...resto } = fila;
+  const tienePortada = typeof coverPath === 'string' && coverPath !== '';
   return {
-    ...fila,
+    ...resto,
+    ...(tienePortada ? { cover_url: `/api/books/${fila.id}/cover` } : {}),
     started_at: fechaISO(fila.started_at),
     finished_at: fechaISO(fila.finished_at),
     progress_percent: calcularProgreso(fila.pages_read, fila.pages_total),
@@ -262,7 +270,7 @@ async function deleteBook(id, { userId = null, isAdmin = false } = {}) {
   const resultado = await getPool().query(
     `DELETE FROM books
       WHERE id = $1 AND ($2::boolean OR user_id = $3::integer)
-      RETURNING id`,
+      RETURNING id, cover_path`,
     [id, Boolean(isAdmin), userId]
   );
   return resultado.rows[0] || null;
@@ -545,6 +553,7 @@ async function getStats(userId) {
 async function getBooksForExport(userId) {
   const resultado = await getPool().query(
     `SELECT ${COLUMNAS_EXPORTACION.join(', ')},
+            cover_path,
             pages_total, pages_read, started_at, finished_at
        FROM books
       WHERE user_id = $1

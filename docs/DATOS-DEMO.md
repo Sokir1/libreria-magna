@@ -170,8 +170,9 @@ La semilla asume el esquema endurecido:
 
 - `users.email` es único y se guarda en minúsculas (`CHECK email = LOWER(email)`).
 - `books.title` admite hasta 300 caracteres y no acepta cadenas vacías.
-- `books.status`, `books.rating`, `books.notes` y `books.cover_url` son
-  `NOT NULL` con defaults (`por_leer`, `0`, `''`, `''`).
+- `books.status`, `books.rating`, `books.notes`, `books.cover_url` y
+  `books.cover_path` son `NOT NULL` con defaults (`por_leer`, `0`, `''`, `''`,
+  `''`). La semilla no sube archivos: `cover_path` queda vacío.
 - `books.user_id` referencia a `users(id)` con `ON DELETE CASCADE`.
 - Los índices `(user_id, updated_at DESC)`, `(user_id, status)` y los funcionales
   sobre `LOWER(title)`/`LOWER(author)` están documentados en

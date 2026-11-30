@@ -200,21 +200,22 @@
           <div class="formulario__grid formulario__grid--portada">
             <div class="formulario__columna">
               <div class="campo">
-                <label for="cover_url">URL de portada <span class="texto-tenue">(opcional)</span></label>
+                <label for="cover_file">Portada <span class="texto-tenue">(opcional · máx. 2 MB)</span></label>
                 <input
-                  class="campo__control"
-                  type="url"
-                  id="cover_url"
-                  name="cover_url"
-                  inputmode="url"
-                  autocomplete="off"
-                  placeholder="https://ejemplo.com/portada.jpg"
-                  aria-describedby="cover_url-ayuda cover_url-error"
-                  data-error-id="cover_url-error">
-                <p class="campo__ayuda" id="cover_url-ayuda">
-                  Usa una URL de imagen o una ruta local como <code>/assets/img/mi-portada.jpg</code>.
+                  class="campo__control campo__control--archivo"
+                  type="file"
+                  id="cover_file"
+                  name="cover_file"
+                  accept="image/png,image/jpeg,image/webp"
+                  aria-describedby="cover_file-ayuda cover_file-error"
+                  data-error-id="cover_file-error">
+                <p class="campo__ayuda" id="cover_file-ayuda">
+                  PNG, JPEG o WebP de hasta 2 MB. Al elegir una imagen, reemplaza la portada actual.
                 </p>
-                <p class="campo__error" id="cover_url-error" aria-live="polite"></p>
+                <p class="campo__error" id="cover_file-error" aria-live="polite"></p>
+                <button class="boton boton--fantasma boton--chico" type="button" id="btn-quitar-portada" hidden>
+                  Quitar portada
+                </button>
               </div>
 
               <div class="campo">

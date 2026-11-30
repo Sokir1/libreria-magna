@@ -12,6 +12,10 @@
   // Límites de backend/schemas/books.js: el formulario no debe aceptar nada
   // que el backend vaya a rechazar con 400.
   const LONGITUDES_MAXIMAS = Object.freeze({ title: 300, author: 200, notes: 2000 });
+  // Debe coincidir con services/coverService.js (TAMANO_MAXIMO y TIPOS).
+  const PORTADA_MAX_BYTES = 2 * 1024 * 1024;
+  const TIPOS_PORTADA = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+  const EXTENSION_PORTADA = /\.(png|jpe?g|webp)$/i;
 
   function tamanoPaginaPreferido() {
     try {
@@ -778,19 +782,29 @@
     });
   }
 
-  function validarURLPortada(valor) {
-    if (!valor) return true;
-    if (valor.startsWith('//')) return false;
-    if (valor.startsWith('/')) return true;
-    try {
-      const url = new URL(valor);
-      return url.protocol === 'http:' || url.protocol === 'https:';
-    } catch {
-      return false;
-    }
-  }
+  /**
+   * Validación temprana en el navegador. El backend vuelve a validar por
+   * magic bytes: acá solo evitamos viajes obvios por tipo, tamaño o archivo
+   * vacío.
+   */
+  function validarArchivoPortada(archivo) {
+    if (!archivo) return { valido: true, mensaje: '' };
 
-  const MENSAJE_URL_PORTADA = 'Ingresa una URL http(s) o una ruta local que empiece con /.';
+    const tipo = String(archivo.type || '').toLowerCase();
+    const nombre = String(archivo.name || '');
+    const tipoValido = TIPOS_PORTADA.has(tipo) || (tipo === '' && EXTENSION_PORTADA.test(nombre));
+
+    if (!tipoValido) {
+      return { valido: false, mensaje: 'La portada debe ser una imagen PNG, JPEG o WebP.' };
+    }
+    if (archivo.size > PORTADA_MAX_BYTES) {
+      return { valido: false, mensaje: 'La portada no puede superar los 2 MB.' };
+    }
+    if (archivo.size === 0) {
+      return { valido: false, mensaje: 'El archivo de portada está vacío.' };
+    }
+    return { valido: true, mensaje: '' };
+  }
 
   function leerFormulario() {
     const paginasLeidas = leerEnteroOpcional('pages_read');
@@ -800,7 +814,6 @@
       genre: document.getElementById('genre')?.value || 'General',
       status: document.getElementById('status')?.value || 'por_leer',
       rating: Number(document.getElementById('rating')?.value) || 0,
-      cover_url: document.getElementById('cover_url')?.value.trim() || '',
       notes: document.getElementById('notes')?.value.trim() || '',
       pages_total: leerEnteroOpcional('pages_total'),
       pages_read: paginasLeidas === null ? 0 : paginasLeidas,
@@ -813,7 +826,6 @@
     let valido = true;
     const titulo = document.getElementById('title');
     const autor = document.getElementById('author');
-    const portada = document.getElementById('cover_url');
     const notas = document.getElementById('notes');
     const paginasTotales = document.getElementById('pages_total');
     const paginasLeidas = document.getElementById('pages_read');
@@ -849,15 +861,6 @@
         notas,
         `Las notas no pueden superar los ${LONGITUDES_MAXIMAS.notes} caracteres.`,
         'notes-error'
-      );
-      valido = false;
-    }
-
-    if (!validarURLPortada(datos.cover_url)) {
-      ui.marcarErrorCampo(
-        portada,
-        MENSAJE_URL_PORTADA,
-        'cover_url-error'
       );
       valido = false;
     }
@@ -931,50 +934,144 @@
     return valido;
   }
 
-  function actualizarVistaPrevia() {
-    const entrada = document.getElementById('cover_url');
+  function mostrarVistaPreviaPortada(fuente, alt) {
     const imagen = document.getElementById('portada-preview');
-    if (!entrada || !imagen) return;
+    if (!imagen) return;
+    const figura = imagen.closest('.vista-previa');
 
-    const valor = entrada.value.trim();
-    if (!valor) {
+    if (!fuente) {
       imagen.src = ui.PLACEHOLDER_PORTADA;
       imagen.alt = 'Vista previa no disponible';
       imagen.dataset.fallbackAplicado = '1';
-      imagen.closest('.vista-previa')?.classList.add('vista-previa--vacia');
+      figura?.classList.add('vista-previa--vacia');
       return;
     }
-    if (!validarURLPortada(valor)) {
-      imagen.src = ui.PLACEHOLDER_PORTADA;
-      imagen.alt = 'La URL de portada no es válida';
-      imagen.dataset.fallbackAplicado = '1';
-      imagen.closest('.vista-previa')?.classList.add('vista-previa--vacia');
-      return;
-    }
-    const fuente = ui.urlSegura(valor);
-    if (!fuente) return;
+
     imagen.src = fuente;
-    imagen.alt = 'Vista previa de la portada';
+    imagen.alt = alt || 'Vista previa de la portada';
     imagen.dataset.fallbackAplicado = '0';
     imagen.classList.remove('portada--vacia');
-    imagen.closest('.vista-previa')?.classList.remove('vista-previa--vacia');
+    figura?.classList.remove('vista-previa--vacia');
   }
 
-  function configurarVistaPrevia() {
-    const entrada = document.getElementById('cover_url');
-    if (!entrada) return;
-    let temporizador = null;
-    entrada.addEventListener('input', () => {
-      window.clearTimeout(temporizador);
-      temporizador = window.setTimeout(actualizarVistaPrevia, 180);
-    });
-    entrada.addEventListener('blur', () => {
-      if (!validarURLPortada(entrada.value.trim())) {
-        ui.marcarErrorCampo(entrada, MENSAJE_URL_PORTADA, 'cover_url-error');
-      } else {
-        ui.limpiarErrorCampo(entrada, 'cover_url-error');
+  /**
+   * Conecta el input de archivo con la vista previa y, en edición, con el
+   * borrado de la portada. Devuelve el archivo elegido para que el envío
+   * del formulario lo suba después de crear o actualizar el libro.
+   */
+  function configurarPortada({ portadaActual = '', obtenerId = null } = {}) {
+    const entrada = document.getElementById('cover_file');
+    if (!entrada) return null;
+
+    const botonQuitar = document.getElementById('btn-quitar-portada');
+    let archivo = null;
+    let actual = String(portadaActual || '');
+    // La CSP solo permite img-src 'self' data:, así que la vista previa usa
+    // un data URL en lugar de blob:. `secuenciaLectura` descarta lecturas
+    // viejas si la persona elige otro archivo mientras se lee el anterior.
+    let secuenciaLectura = 0;
+
+    function pintar() {
+      if (archivo) {
+        const secuencia = ++secuenciaLectura;
+        const lector = new FileReader();
+        lector.addEventListener(
+          'load',
+          () => {
+            if (secuencia !== secuenciaLectura || !archivo) return;
+            mostrarVistaPreviaPortada(
+              String(lector.result || ''),
+              'Vista previa de la portada seleccionada'
+            );
+          },
+          { once: true }
+        );
+        lector.addEventListener(
+          'error',
+          () => {
+            if (secuencia !== secuenciaLectura) return;
+            ui.marcarErrorCampo(entrada, 'No se pudo leer el archivo de portada.', 'cover_file-error');
+            mostrarVistaPreviaPortada('', 'Vista previa no disponible');
+          },
+          { once: true }
+        );
+        lector.readAsDataURL(archivo);
+        return;
       }
+
+      secuenciaLectura += 1;
+      const fuente = actual ? ui.urlSegura(actual) : '';
+      mostrarVistaPreviaPortada(fuente, fuente ? 'Portada actual del libro' : 'Vista previa no disponible');
+    }
+
+    entrada.addEventListener('change', () => {
+      const seleccionado = entrada.files && entrada.files[0] ? entrada.files[0] : null;
+      const revision = validarArchivoPortada(seleccionado);
+
+      if (!revision.valido) {
+        archivo = null;
+        entrada.value = '';
+        ui.marcarErrorCampo(entrada, revision.mensaje, 'cover_file-error');
+        ui.toast(revision.mensaje, 'error');
+        pintar();
+        return;
+      }
+
+      archivo = seleccionado;
+      ui.limpiarErrorCampo(entrada, 'cover_file-error');
+      pintar();
     });
+
+    if (botonQuitar) {
+      botonQuitar.hidden = true;
+      botonQuitar.addEventListener('click', async () => {
+        const id = typeof obtenerId === 'function' ? obtenerId() : null;
+        if (!id) return;
+
+        const confirmado = await ui.confirmar({
+          titulo: 'Quitar portada',
+          mensaje: '¿Quieres eliminar la portada de este libro? El archivo se borra del servidor.',
+          textoOk: 'Quitar',
+          textoCancelar: 'Conservar',
+          peligro: true,
+        });
+        if (!confirmado) return;
+
+        ui.setLoading(botonQuitar, true);
+        try {
+          await api.del(`/books/${encodeURIComponent(id)}/cover`);
+          actual = '';
+          archivo = null;
+          entrada.value = '';
+          botonQuitar.hidden = true;
+          ui.limpiarErrorCampo(entrada, 'cover_file-error');
+          ui.toast('Portada eliminada.', 'exito');
+          pintar();
+        } catch (error) {
+          ui.toast(error?.message || 'No se pudo quitar la portada.', 'error');
+        } finally {
+          ui.setLoading(botonQuitar, false);
+        }
+      });
+    }
+
+    pintar();
+
+    return {
+      archivoSeleccionado: () => archivo,
+      setPortadaActual(nueva) {
+        actual = String(nueva || '');
+        // Solo se puede quitar una portada servida por la API. Una URL
+        // heredada (externa o de assets) no tiene archivo que borrar.
+        const id = typeof obtenerId === 'function' ? obtenerId() : null;
+        const esSubida = Boolean(id) && actual === `/api/books/${id}/cover`;
+        if (botonQuitar) botonQuitar.hidden = !esSubida;
+        if (!archivo) pintar();
+      },
+      limpiar() {
+        secuenciaLectura += 1;
+      },
+    };
   }
 
   /** Resumen vivo del progreso mientras se cargan páginas totales/leídas. */
@@ -1016,7 +1113,7 @@
     actualizarResumenProgreso();
   }
 
-  async function guardarLibro(evento, formulario, esEdicion) {
+  async function guardarLibro(evento, formulario, esEdicion, controlPortada = null) {
     evento.preventDefault();
     limpiarErroresFormulario(formulario);
     const datos = leerFormulario();
@@ -1029,7 +1126,30 @@
       const respuesta = esEdicion
         ? await api.put(`/books/${encodeURIComponent(id)}`, datos)
         : await api.post('/books', datos);
-      ui.toast(respuesta?.message || (esEdicion ? 'Libro actualizado.' : 'Libro agregado.'), 'exito');
+      const idGuardado = esEdicion ? id : respuesta?.book?.id;
+      const archivo = controlPortada?.archivoSeleccionado() || null;
+      let mensaje = respuesta?.message || (esEdicion ? 'Libro actualizado.' : 'Libro agregado.');
+
+      if (archivo) {
+        if (!idGuardado) {
+          throw new api.ApiError('El libro se guardó, pero no se pudo identificar para subir la portada.');
+        }
+        try {
+          await api.subir(`/books/${encodeURIComponent(idGuardado)}/cover`, archivo);
+          mensaje = esEdicion ? 'Libro y portada actualizados.' : 'Libro agregado con portada.';
+        } catch (errorPortada) {
+          // El libro ya quedó guardado: informamos el fallo parcial sin
+          // perder el trabajo y dejamos reintentar la portada.
+          const detalle = errorPortada?.message || 'No se pudo subir la portada.';
+          ui.mostrarAlerta('form-error', `El libro se guardó, pero la portada no: ${detalle}`);
+          ui.toast(detalle, 'error');
+          ui.setLoading(boton, false);
+          return;
+        }
+        controlPortada.limpiar();
+      }
+
+      ui.toast(mensaje, 'exito');
       window.setTimeout(() => window.location.assign('items.html'), 500);
     } catch (error) {
       const mensaje = error?.message || 'No se pudo guardar el libro.';
@@ -1048,22 +1168,23 @@
     conectarErrores([
       document.getElementById('title'),
       document.getElementById('author'),
-      document.getElementById('cover_url'),
+      document.getElementById('cover_file'),
       document.getElementById('notes'),
       document.getElementById('pages_total'),
       document.getElementById('pages_read'),
       document.getElementById('started_at'),
       document.getElementById('finished_at'),
     ]);
-    configurarVistaPrevia();
+    const controlPortada = configurarPortada();
     conectarProgreso();
-    actualizarVistaPrevia();
 
     requireSession().then((usuario) => {
       if (!usuario) return;
     });
 
-    formulario.addEventListener('submit', (evento) => guardarLibro(evento, formulario, false));
+    formulario.addEventListener('submit', (evento) =>
+      guardarLibro(evento, formulario, false, controlPortada)
+    );
   }
 
   /**
@@ -1214,14 +1335,16 @@
     conectarErrores([
       document.getElementById('title'),
       document.getElementById('author'),
-      document.getElementById('cover_url'),
+      document.getElementById('cover_file'),
       document.getElementById('notes'),
       document.getElementById('pages_total'),
       document.getElementById('pages_read'),
       document.getElementById('started_at'),
       document.getElementById('finished_at'),
     ]);
-    configurarVistaPrevia();
+    const controlPortada = configurarPortada({
+      obtenerId: () => document.getElementById('book-id')?.value || null,
+    });
     conectarProgreso();
 
     function mostrarNoEncontrado(mensaje) {
@@ -1259,7 +1382,6 @@
         if (genero) genero.value = generoLibro;
         document.getElementById('status').value = libro.status || 'por_leer';
         document.getElementById('rating').value = String(libro.rating || 0);
-        document.getElementById('cover_url').value = libro.cover_url || '';
         document.getElementById('notes').value = libro.notes || '';
         const totalPaginas = document.getElementById('pages_total');
         const leidasPaginas = document.getElementById('pages_read');
@@ -1268,7 +1390,7 @@
         document.getElementById('started_at').value = String(libro.started_at || '').slice(0, 10);
         document.getElementById('finished_at').value = String(libro.finished_at || '').slice(0, 10);
         actualizarResumenProgreso();
-        actualizarVistaPrevia();
+        controlPortada?.setPortadaActual(libro.cover_url || '');
         if (cargando) cargando.hidden = true;
         if (contenedorFormulario) contenedorFormulario.hidden = false;
         if (boton) boton.disabled = false;
@@ -1279,7 +1401,9 @@
       }
     });
 
-    formulario.addEventListener('submit', (evento) => guardarLibro(evento, formulario, true));
+    formulario.addEventListener('submit', (evento) =>
+      guardarLibro(evento, formulario, true, controlPortada)
+    );
   }
 
   /* ---------- Arranque ---------- */

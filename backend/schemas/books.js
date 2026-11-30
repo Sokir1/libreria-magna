@@ -8,7 +8,7 @@ const {
   ESTADOS_LECTURA,
   CAMPOS_ORDEN,
   DIRECCIONES,
-  esUrlHttp,
+  esUrlPortada,
   mensajeEnum,
   ausenteSiVacio,
   pagina,
@@ -59,10 +59,13 @@ const notas = z
   .max(2000, 'Las notas no pueden superar los 2000 caracteres');
 
 const portada = z
-  .string({ invalid_type_error: 'La portada debe ser una URL de texto' })
+  .string({ invalid_type_error: 'La portada debe ser una URL o una ruta de texto' })
   .trim()
   .max(500, 'La portada no puede superar los 500 caracteres')
-  .refine(esUrlHttp, 'La portada debe ser una URL http(s) válida o quedar vacía');
+  .refine(
+    esUrlPortada,
+    'La portada debe ser una URL http(s), una ruta local que empiece con / o quedar vacía'
+  );
 
 // ------------------------------------------------------------
 // Progreso de lectura

@@ -6,6 +6,29 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Añadido
+
+- Subida local de portadas (`POST /api/books/:id/cover`) con validación por magic
+  bytes de PNG, JPEG y WebP, límite de 2 MB y almacenamiento en `COVERS_DIR`
+  (por defecto `backend/data/covers`) como `<userId>/<bookId>.<ext>`.
+- Servido privado de la portada (`GET /api/books/:id/cover`) con `Content-Type`,
+  `Cache-Control: private`, ETag y 404 para libros ajenos; borrado con
+  `DELETE /api/books/:id/cover`, que también elimina el archivo del disco.
+- Input de archivo con vista previa (`data:`) y validación de tipo/tamaño en
+  `create-item.html` y `edit-item.html`; botón para quitar la portada en edición.
+- Migración `006_portadas.sql` con la columna `books.cover_path`, replicada en
+  `database.sql` y `docker/initdb/01-schema.sql`.
+- Pruebas unitarias de `coverService`, HTTP de las rutas, integración con
+  PostgreSQL y E2E de subida/visualización/borrado.
+
+### Cambiado
+
+- Las respuestas de libros ocultan `cover_path` y publican en `cover_url` el
+  endpoint `/api/books/:id/cover` cuando existe una portada subida; las URL
+  heredadas siguen aceptándose en la API.
+- La CSP no cambia: `img-src 'self' data:` ya cubre las portadas servidas por la
+  propia aplicación y la vista previa local.
+
 ## [3.0.0] - 2026-11-29
 
 ### Añadido

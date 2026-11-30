@@ -198,6 +198,20 @@
     return mensaje.includes('csrf') || mensaje.includes('token');
   }
 
+  /**
+   * Cuerpos binarios (File, Blob, ArrayBuffer o vistas) se envían tal cual.
+   * El resto de los cuerpos sigue serializándose como JSON.
+   */
+  function esCuerpoBinario(body) {
+    if (body === null || body === undefined) return false;
+    if (typeof global.Blob !== 'undefined' && body instanceof global.Blob) return true;
+    if (typeof global.ArrayBuffer !== 'undefined') {
+      if (body instanceof global.ArrayBuffer) return true;
+      if (typeof global.ArrayBuffer.isView === 'function' && global.ArrayBuffer.isView(body)) return true;
+    }
+    return false;
+  }
+
   async function solicitar(ruta, opciones = {}) {
     const {
       method = 'GET',
@@ -224,7 +238,7 @@
 
       const cabeceras = {
         Accept: 'application/json',
-        'Content-Type': 'application/json',
+        ...(esCuerpoBinario(body) ? {} : { 'Content-Type': 'application/json' }),
         ...headers,
       };
       if (token) cabeceras['x-csrf-token'] = token;
@@ -237,9 +251,11 @@
           body:
             body === undefined || body === null
               ? undefined
-              : typeof body === 'string'
+              : esCuerpoBinario(body)
                 ? body
-                : JSON.stringify(body),
+                : typeof body === 'string'
+                  ? body
+                  : JSON.stringify(body),
           signal,
           ...resto,
         });
@@ -325,6 +341,22 @@
     return solicitar(ruta, { ...opciones, method: 'DELETE' });
   }
 
+  /**
+   * Sube un archivo binario (por ejemplo la portada de un libro) como
+   * cuerpo crudo de un POST. Mantiene CSRF, credenciales y el manejo de
+   * errores de `solicitar`; el MIME lo aporta el propio File.
+   */
+  function subir(ruta, archivo, opciones = {}) {
+    const tipo = archivo?.type || 'application/octet-stream';
+    return solicitar(ruta, {
+      ...opciones,
+      method: 'POST',
+      body: archivo,
+      headers: { 'Content-Type': tipo, ...(opciones.headers || {}) },
+      tiempoLimite: opciones.tiempoLimite ?? 30000,
+    });
+  }
+
   const api = {
     ApiError,
     solicitar,
@@ -333,6 +365,7 @@
     put,
     patch,
     del,
+    subir,
     obtenerCsrfToken,
     normalizarURL,
   };

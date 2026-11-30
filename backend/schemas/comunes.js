@@ -45,6 +45,14 @@ function esUrlHttp(valor) {
   }
 }
 
+// Portada de un libro: además de http(s), acepta una ruta del propio origen
+// (por ejemplo /api/books/7/cover). Se rechaza //host y cualquier otro
+// esquema; la CSP sigue limitando lo que el navegador puede cargar.
+function esUrlPortada(valor) {
+  if (typeof valor === 'string' && valor.startsWith('/') && !valor.startsWith('//')) return true;
+  return esUrlHttp(valor);
+}
+
 // Un parámetro de query vacío (?page=&status=) equivale a no enviarlo.
 function ausenteSiVacio(valor) {
   return typeof valor === 'string' && valor.trim() === '' ? undefined : valor;
@@ -109,6 +117,7 @@ module.exports = {
   CAMPOS_ORDEN,
   DIRECCIONES,
   esUrlHttp,
+  esUrlPortada,
   ausenteSiVacio,
   mensajeEnum,
   pagina,

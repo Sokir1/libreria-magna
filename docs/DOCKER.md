@@ -156,6 +156,14 @@ docker compose up -d --build --wait
 `reset` elimina la base completa. El siguiente `up` vuelve a ejecutar
 `docker/initdb/01-schema.sql` y necesitarás sembrar el administrador otra vez.
 
+Las portadas subidas viven en el volumen `datos_portadas` montado en
+`/app/backend/data/covers` (`COVERS_DIR`). `reset` también las borra, así que
+hacé una copia si necesitás conservarlas:
+
+```powershell
+docker compose exec app tar czf - -C /app/backend/data/covers . > portadas.tgz
+```
+
 ## Acceder a PostgreSQL
 
 ```powershell

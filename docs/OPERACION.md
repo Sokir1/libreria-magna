@@ -40,6 +40,7 @@ abrir el puerto. Si algo falta, el proceso no arranca y muestra qué variable re
 | `GOOGLE_CLIENT_ID` | No | — | Cliente OAuth de Google. Debe configurarse junto con el secreto. |
 | `GOOGLE_CLIENT_SECRET` | No | — | Secreto OAuth de Google. Debe configurarse junto con el ID. |
 | `METRICS_TOKEN` | No | — | Si se define, `/api/metrics` acepta `Authorization: Bearer <token>` además de una sesión `admin`. |
+| `COVERS_DIR` | No | `backend/data/covers` | Directorio escribible donde se guardan las portadas subidas. Con Docker, el volumen `datos_portadas` lo monta en `/app/backend/data/covers`. |
 
 Notas:
 
@@ -245,9 +246,12 @@ limitado; en Linux/Docker `docker stop` envía `SIGTERM` y el flujo funciona nor
   disponible se loguea un aviso y la petición sigue. `database.sql` y el initdb
   de Docker ya la crean; en bases existentes de la v2 aplicá la migración
   `002_alinear_usuarios_y_auditoria.sql`. No se guardan contraseñas ni hashes.
-- **Portadas externas y CSP.** La CSP solo permite imágenes del mismo origen o
-  `data:`. Las portadas con URL externa muestran el marcador local hasta que se
-  sirvan desde `frontend/assets/`.
+- **Portadas locales y CSP.** La CSP solo permite imágenes del mismo origen o
+  `data:`. Las portadas subidas se guardan en `COVERS_DIR` (por defecto
+  `backend/data/covers`), se sirven en `/api/books/:id/cover` con control de
+  propiedad y la vista previa del formulario usa `data:`. Las URL externas
+  heredadas muestran el marcador local. Si `COVERS_DIR` no es escribible, la
+  subida responde 500: verificá permisos y espacio en disco del proceso.
 - **Google OAuth.** Sin credenciales, el botón informa que no está configurado y
   el acceso local sigue funcionando. Si una cuenta local ya existe con el mismo
   email, el primer acceso con Google se vincula sin verificación adicional.

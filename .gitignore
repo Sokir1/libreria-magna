@@ -15,3 +15,5 @@ Thumbs.db
 coverage/
 .nyc_output/
 backend/test/.tmp-env-*/
+# Portadas subidas en desarrollo: datos de la instalación, no del repo.
+backend/data/

@@ -48,6 +48,8 @@ services:
       DB_USER: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en el archivo .env}
       SESSION_SECRET: ${SESSION_SECRET:?Define SESSION_SECRET en el archivo .env}
+      # Las portadas subidas deben sobrevivir a recreaciones del contenedor.
+      COVERS_DIR: /app/backend/data/covers
       # La semilla corre dentro de este contenedor (`docker compose exec app
       # node database/seed.js`), por eso necesita las mismas variables que .env.
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
@@ -69,9 +71,12 @@ services:
       retries: 3
     networks:
       - magna
+    volumes:
+      - datos_portadas:/app/backend/data/covers
 
 volumes:
   datos_db:
+  datos_portadas:
 
 networks:
   magna:

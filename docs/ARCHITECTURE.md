@@ -248,6 +248,7 @@ erDiagram
         integer rating "NOT NULL, CHECK entre 0 y 5"
         text notes "NOT NULL, default cadena vacía"
         varchar(500) cover_url "NOT NULL, default cadena vacía"
+        varchar(255) cover_path "NOT NULL, default cadena vacía; ruta relativa de la portada subida"
         timestamp created_at "NOT NULL, default CURRENT_TIMESTAMP"
         timestamp updated_at "NOT NULL, default CURRENT_TIMESTAMP"
     }
@@ -440,10 +441,9 @@ problema.
 | --- | --- | --- |
 | Enlace de cuentas Google por email | `backend/config/passport.js` | Si ya existe una cuenta local con el mismo email, el primer inicio con Google se vincula sin verificación adicional; además se guarda una contraseña centinela no utilizable. |
 | Sin recuperación de contraseña ni envío de correos | `backend/` | No hay flujo de «olvidé mi contraseña»; una cuenta solo se recupera con acceso al correo o intervención manual en la base. |
-| Sin subida de archivos | `backend/`, `frontend/` | Las portadas aceptan URL externa; no hay almacenamiento propio de imágenes. La CSP estricta solo permite imágenes del mismo origen o `data:`, así que una portada externa muestra el marcador local. |
 | Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |
 | Métricas en memoria | `backend/lib/metrics.js` | Los contadores e histogramas viven en el proceso: Prometheus debe raspar cada réplica y no se agregan entre instancias. |
-| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 45 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 56 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
 
 Los problemas de sesión, rol, columnas y CSP de la revisión anterior están
 resueltos: la sesión se regenera al autenticar, el middleware revalida al usuario
@@ -459,8 +459,7 @@ Hoja de ruta, en orden de riesgo:
    cuentas por email necesita una confirmación adicional.
 2. Evaluar un almacén compartido para los límites y las métricas si se despliega
    en más de una instancia.
-3. Agregar recuperación de contraseña y subida de portadas si el producto lo
-   necesita.
+3. Agregar recuperación de contraseña si el producto lo necesita.
 
 ## 9. Decisiones de arquitectura
 

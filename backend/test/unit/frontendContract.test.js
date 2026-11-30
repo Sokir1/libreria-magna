@@ -336,3 +336,33 @@ test('la ayuda de notas anuncia el máximo real del backend', () => {
     );
   }
 });
+
+// ------------------------------------------------------------
+// Portada local
+// ------------------------------------------------------------
+test('los formularios suben portadas con los formatos que acepta el backend', () => {
+  for (const pagina of PAGINAS_CON_FORMULARIO_DE_LIBRO) {
+    const html = leerPagina(pagina);
+    const input = campo(html, 'cover_file');
+
+    assert.equal(atributo(input, 'type'), 'file', `${pagina}: #cover_file debe ser type=file`);
+    const accept = atributo(input, 'accept') || '';
+    for (const tipo of ['image/png', 'image/jpeg', 'image/webp']) {
+      assert.ok(accept.includes(tipo), `${pagina}: #cover_file debe aceptar ${tipo}`);
+    }
+
+    assert.match(html, /id="cover_file-error"/, `${pagina} debe incluir #cover_file-error`);
+    assert.match(html, /id="cover_file-ayuda"/, `${pagina} debe incluir #cover_file-ayuda`);
+    assert.doesNotMatch(
+      html,
+      /<(?:input|textarea)\b[^>]*\sid="cover_url"/i,
+      `${pagina} ya no debe ofrecer el campo de URL de portada`
+    );
+  }
+
+  assert.match(
+    leerPagina('edit-item.html'),
+    /id="btn-quitar-portada"/,
+    'edit-item.html debe permitir quitar la portada'
+  );
+});

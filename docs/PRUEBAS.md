@@ -14,20 +14,20 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | Navegador (E2E) | `backend/test/e2e/` | No, `pg-mem` | Interfaz real en Edge, recorrido completo y accesibilidad básica. Se ejecuta aparte con `npm run test:e2e`. |
 
 `npm test` ejecuta las tres capas sin base (unitaria, HTTP e integración). Sin
-`TEST_DATABASE_URL`, las 53 pruebas de integración se omiten (el archivo declara
+`TEST_DATABASE_URL`, las 56 pruebas de integración se omiten (el archivo declara
 `skip` y el runner las cuenta como omitidas) y el resultado sigue en verde:
 
 ```text
-ℹ tests 323
-ℹ pass 270
+ℹ tests 359
+ℹ pass 303
 ℹ fail 0
-ℹ skipped 53
+ℹ skipped 56
 ```
 
-Los 270 que pasan son pruebas reales (260 unitarias + 10 HTTP). Con
-`TEST_DATABASE_URL` apuntando a PostgreSQL 16 se ejecutan también las 53 pruebas
-de integración, para 323 en total. La suite E2E de navegador queda fuera de
-`npm test` a propósito (el CI no instala Edge), suma 8 pruebas en `test/e2e/` y se
+Los 303 que pasan son pruebas reales (293 unitarias + 10 HTTP). Con
+`TEST_DATABASE_URL` apuntando a PostgreSQL 16 se ejecutan también las 56 pruebas
+de integración, para 359 en total. La suite E2E de navegador queda fuera de
+`npm test` a propósito (el CI no instala Edge), suma 9 pruebas en `test/e2e/` y se
 ejecuta aparte con `npm run test:e2e`; se documenta en [E2E.md](E2E.md).
 
 ## 2. Suite unitaria y HTTP
@@ -124,49 +124,51 @@ bloqueantes. La corrida de cobertura serializa los archivos de prueba
 `node --test` paraleliza procesos:
 
 ```text
-services/   líneas  99.33 %   ramas 94.65 %   funciones 100.00 %
-schemas/    líneas  99.47 %   ramas 92.00 %   funciones 100.00 %
-middleware/ líneas  92.69 %   ramas 89.23 %   funciones  78.26 %
-lib/        líneas  95.84 %   ramas 82.35 %   funciones  94.11 %
-routes/     líneas  90.00 %   ramas 91.66 %   funciones  87.50 %
-global      líneas  93.39 %   ramas 87.77 %   funciones  91.80 %
+services/   líneas  98.30 %   ramas 91.06 %   funciones 100.00 %
+schemas/    líneas  99.87 %   ramas 92.94 %   funciones 100.00 %
+middleware/ líneas  89.48 %   ramas 81.92 %   funciones  80.76 %
+lib/        líneas  95.84 %   ramas 83.01 %   funciones  94.11 %
+routes/     líneas  91.93 %   ramas 92.10 %   funciones  87.50 %
+global      líneas  94.84 %   ramas 87.26 %   funciones  94.73 %
 ```
 
 | Directorio / archivo | % Líneas | % Ramas | % Funciones |
 | --- | ---: | ---: | ---: |
-| `services/` | 99.33 | 94.65 | 100.00 |
+| `services/` | 98.30 | 91.06 | 100.00 |
 | `services/auditService.js` | 100.00 | 95.45 | 100.00 |
-| `services/authService.js` | 100.00 | 100.00 | 100.00 |
-| `services/bookService.js` | 98.89 | 93.50 | 100.00 |
+| `services/authService.js` | 100.00 | 96.77 | 100.00 |
+| `services/bookService.js` | 99.37 | 87.76 | 100.00 |
+| `services/coverService.js` | 93.38 | 87.50 | 100.00 |
 | `services/sql.js` | 100.00 | 83.33 | 100.00 |
-| `schemas/` | 99.47 | 92.00 | 100.00 |
+| `schemas/` | 99.87 | 92.94 | 100.00 |
 | `schemas/auth.js` | 100.00 | 100.00 | 100.00 |
-| `schemas/books.js` | 100.00 | 83.33 | 100.00 |
-| `schemas/comunes.js` | 98.29 | 91.66 | 100.00 |
+| `schemas/books.js` | 100.00 | 87.87 | 100.00 |
+| `schemas/comunes.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/index.js` | 100.00 | 100.00 | 100.00 |
 | `schemas/users.js` | 100.00 | 100.00 | 100.00 |
-| `middleware/` | 92.69 | 89.23 | 78.26 |
-| `middleware/auth.js` | 94.56 | 90.00 | 100.00 |
+| `middleware/` | 89.48 | 81.92 | 80.76 |
+| `middleware/auth.js` | 94.68 | 90.90 | 100.00 |
+| `middleware/coverUpload.js` | 81.08 | 75.00 | 100.00 |
 | `middleware/validate.js` | 100.00 | 95.65 | 100.00 |
 | `middleware/security.js` | 100.00 | 100.00 | 100.00 |
 | `middleware/rateLimit.js` | 100.00 | 75.00 | 66.66 |
-| `middleware/csrf.js` | 67.18 | 66.66 | 20.00 |
+| `middleware/csrf.js` | 65.97 | 30.00 | 33.33 |
 | `middleware/notFound.js` | 100.00 | 66.66 | 100.00 |
-| `lib/` | 95.84 | 82.35 | 94.11 |
-| `lib/metrics.js` | 98.81 | 86.48 | 100.00 |
-| `controllers/` | 95.85 | 87.09 | 100.00 |
-| `routes/` | 90.00 | 91.66 | 87.50 |
+| `lib/` | 95.84 | 83.01 | 94.11 |
+| `lib/metrics.js` | 98.81 | 87.17 | 100.00 |
+| `controllers/` | 95.61 | 84.84 | 100.00 |
+| `routes/` | 91.93 | 92.10 | 87.50 |
 | `routes/opsRoutes.js` | 100.00 | 100.00 | 100.00 |
 
 `npm run test:coverage` usa `c8 --check-coverage` y falla si no se alcanzan
 **90 % de líneas y sentencias, 84 % de ramas y 90 % de funciones**. Esos umbrales
-se cumplen sin `TEST_DATABASE_URL`: la corrida real da 93,39 % de líneas, 87,77 %
-de ramas y 91,80 % de funciones. Así, el job de pruebas del CI —matriz Node 22/24,
+se cumplen sin `TEST_DATABASE_URL`: la corrida real da 94,84 % de líneas, 87,26 %
+de ramas y 94,73 % de funciones. Así, el job de pruebas del CI —matriz Node 22/24,
 sin PostgreSQL— y la verificación local sin base comprueban exactamente lo mismo.
 El objetivo original de **≥ 70 % de líneas** en `services/`, `schemas/` y
-`middleware/` se sigue cumpliendo: 99,33 %, 99,47 % y 92,69 % respectivamente.
+`middleware/` se sigue cumpliendo: 98,30 %, 99,87 % y 89,48 % respectivamente.
 `middleware/csrf.js` conserva la cobertura de líneas más baja de `middleware/`
-(67,18 %) porque su camino real depende de cookies y cabeceras de una petición
+(65,97 %) porque su camino real depende de cookies y cabeceras de una petición
 HTTP y en `NODE_ENV=test` queda desactivado; `config/` y `middleware/rateLimit.js`
 también dependen de escenarios de proceso (arranque sin base, límites reales) que se
 validan en las suites de integración y E2E, por eso su cobertura es más baja y se

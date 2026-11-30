@@ -304,7 +304,7 @@ message and the run stays green.
 - **Operational:** 10 tests cover `/api/ready` (200/503), `/api/metrics`
   authentication (including immediate rejection after a role downgrade) and
   content, and the OpenAPI contract between Express and the spec.
-- **Schema sync:** 4 tests compare `docker/initdb/01-schema.sql` with
+- **Schema sync:** 5 tests compare `docker/initdb/01-schema.sql` with
   `backend/database/database.sql` (tables, columns, constraints, indexes and the v3
   contract) without a database.
 - **Security hardening:** 11 HTTP tests with a fake pool cover injection payloads
@@ -313,14 +313,15 @@ message and the run stays green.
 - **HTTP:** 10 tests cover health without a database, same-origin assets, rejection
   of private API access, early registration validation, strict CSP, Swagger CSP,
   export/import without a session and the dashboard/admin containers.
-- **Integration:** 45 tests cover registration and login sessions, session-id
+- **Integration:** 56 tests cover registration and login sessions, session-id
   regeneration, immediate role downgrade, account deletion, user column limits,
   cross-user 404s, CRUD, pagination, search and stats against a real PostgreSQL,
-  plus Helmet headers, CSRF, audit events and a 429 rate-limit case.
+  local cover uploads, plus Helmet headers, CSRF, audit events and a 429 rate-limit
+  case.
 
-Coverage with `c8` puts `backend/services` at 99.3 % lines, `backend/schemas` at
-99.5 % and `backend/controllers` at 95.9 %; overall the database-free run reaches
-93.4 % lines and 91.8 % functions. `npm run test:coverage` enforces blocking
+Coverage with `c8` puts `backend/services` at 98.3 % lines, `backend/schemas` at
+99.9 % and `backend/controllers` at 95.6 %; overall the database-free run reaches
+94.9 % lines and 94.7 % functions. `npm run test:coverage` enforces blocking
 thresholds (90 % lines/statements, 84 % branches, 90 % functions) and passes
 **without** `TEST_DATABASE_URL`, matching the CI test job; a regression fails the
 command instead of being a by-product of the report.
@@ -347,9 +348,10 @@ tests from silently rotting.
    fetch and retry in `api.js` and the Swagger interceptor keeps route handlers
    clean and makes the behaviour testable.
 5. **Honest documentation is part of the deliverable.** The remaining debt list —
-   in-memory limits and metrics, the Google account-linking caveat, no password
-   recovery, no uploads — is more useful than a polished claim that the system is
-   finished. Resolved items are marked as resolved instead of silently disappearing.
+   in-memory limits and metrics, the Google account-linking caveat and no password
+   recovery — is more useful than a polished claim that the system is finished.
+   Resolved items (session hardening, CSP, the audit log and local cover uploads)
+   are marked as resolved instead of silently disappearing.
 
 ## 8. If the project continued
 
@@ -359,9 +361,9 @@ The order follows risk, not novelty:
    account linking needs an explicit confirmation step.
 2. Add a shared store for rate-limit counters and Prometheus metrics before running
    more than one replica.
-3. Decide whether password recovery and cover uploads are product requirements; both
-   need infrastructure (mail, object storage) that the current scope deliberately
-   avoids.
+3. Decide whether password recovery is a product requirement; it needs mail
+   infrastructure that the current scope deliberately avoids. Local cover uploads
+   are already implemented without external storage.
 
 ## 9. Reproducing the evidence
 

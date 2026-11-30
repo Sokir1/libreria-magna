@@ -32,5 +32,8 @@ backend/.env.*
 # Pruebas: no forman parte del runtime
 backend/test
 
+# Portadas subidas en local: no deben viajar en el contexto de build
+backend/data
+
 # Nota: las imágenes de frontend/assets/img se conservan porque todas
 # las usa la interfaz (fondos de página y recursos visuales).

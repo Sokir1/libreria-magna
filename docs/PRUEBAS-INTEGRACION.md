@@ -55,14 +55,14 @@ Cada test se marca como omitido con el mensaje
 `npm test` sigue en verde y el runner informa `skipped` en lugar de `fail`:
 
 ```text
-ℹ tests 219
-ℹ pass 174
+ℹ tests 359
+ℹ pass 303
 ℹ fail 0
-ℹ skipped 45
+ℹ skipped 56
 ```
 
 Con `TEST_DATABASE_URL` configurada y PostgreSQL 16 en marcha, la misma ejecución
-incluye las 50 pruebas de integración y el runner informa 254 pruebas en total.
+incluye las 56 pruebas de integración y el runner informa 359 pruebas en total.
 
 ## Variables de entorno
 
@@ -83,7 +83,8 @@ incluye las 50 pruebas de integración y el runner informa 254 pruebas en total.
 | `test/integration/sessionSecurity.test.js` | 5 | Regeneración del id al login, degradación de rol inmediata, destrucción de sesión al eliminar la cuenta, límites 120/254 de `users` y eventos de `audit_logs`.                                                                                    |
 | `test/integration/booksLifecycle.test.js` | 10 | Ciclo crear → leer → leyendo → leido → borrar con calificación, aislamiento entre dueños, paginación sin repetidos ni faltantes, orden estable por calificación entre páginas, búsqueda con filtro de estado, rechazos de validación y de restricciones del motor comprobados con SQL directo. |
 | `test/integration/wishlist.test.js` | 5 | CRUD de la lista de deseos con `{ data, meta }`, prioridad 1..5, filtro pendientes/comprados, `bought_at`, aislamiento entre dos usuarios, 404 (no 403) para ítems ajenos, validaciones zod, paginación/orden y `book_id` limitado a libros propios. |
-| **Total**                           | **50** |                                                                                                                                                                                                                                                    |
+| `test/integration/covers.test.js` | 3 | Portadas locales: subida binaria validada por magic bytes, archivo `<userId>/<bookId>.<ext>` en `COVERS_DIR`, servido con `Content-Type`, `Cache-Control` privada y ETag, reemplazo con cambio de extensión, 404 para GET/POST/DELETE ajenos, 413/415 y borrado del archivo al eliminar el libro. |
+| **Total**                           | **56** |                                                                                                                                                                                                                                                    |
 
 ### `test/support/db.js`
 
