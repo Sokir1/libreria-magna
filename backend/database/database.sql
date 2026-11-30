@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS books (
   rating INTEGER NOT NULL DEFAULT 0,
   notes TEXT NOT NULL DEFAULT '',
   cover_url VARCHAR(500) NOT NULL DEFAULT '',
+  -- Progreso de lectura: páginas y fechas. Son opcionales para que los
+  -- libros existentes sigan siendo válidos sin backfill.
+  pages_total INTEGER,
+  pages_read INTEGER NOT NULL DEFAULT 0,
+  started_at DATE,
+  finished_at DATE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT books_status_check
@@ -88,6 +94,17 @@ CREATE TABLE IF NOT EXISTS books (
     CHECK (
       char_length(title) BETWEEN 1 AND 300
       AND char_length(btrim(title)) > 0
+    ),
+  CONSTRAINT books_pages_total_check
+    CHECK (pages_total IS NULL OR pages_total > 0),
+  CONSTRAINT books_pages_read_check
+    CHECK (pages_read >= 0),
+  CONSTRAINT books_pages_progress_check
+    CHECK (pages_total IS NULL OR pages_read <= pages_total),
+  CONSTRAINT books_reading_dates_check
+    CHECK (
+      finished_at IS NULL
+      OR (started_at IS NOT NULL AND finished_at >= started_at)
     )
 );
 
@@ -111,6 +128,14 @@ COMMENT ON COLUMN books.notes IS
   'Nota personal breve; cadena vacía si no hay nota.';
 COMMENT ON COLUMN books.cover_url IS
   'URL opcional de la portada; cadena vacía si no hay imagen.';
+COMMENT ON COLUMN books.pages_total IS
+  'Total de páginas de la edición; NULL si no se conoce.';
+COMMENT ON COLUMN books.pages_read IS
+  'Páginas leídas hasta ahora; 0 si todavía no se registró avance.';
+COMMENT ON COLUMN books.started_at IS
+  'Fecha (sin hora) en que se comenzó la lectura; NULL si no se registró.';
+COMMENT ON COLUMN books.finished_at IS
+  'Fecha (sin hora) en que se terminó la lectura; requiere started_at y no puede ser anterior.';
 COMMENT ON COLUMN books.created_at IS
   'Fecha en que se agregó el libro al catálogo.';
 COMMENT ON COLUMN books.updated_at IS
