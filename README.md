@@ -62,7 +62,7 @@ npm start
 ## API
 
 Documentación navegable en **http://localhost:3000/api/docs** (Swagger UI) y
-referencia en Markdown en [docs/API.md](docs/API.md). Hay 26 operaciones
+referencia en Markdown en [docs/API.md](docs/API.md). Hay 30 operaciones
 documentadas en [docs/openapi.yaml](docs/openapi.yaml).
 
 ![Swagger UI de la API](docs/screenshots/api-swagger.png)
