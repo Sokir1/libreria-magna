@@ -140,6 +140,16 @@ test('updatePassword guarda un hash nuevo y devuelve la fila pública', async ()
   assert.deepEqual(usuario, fila);
 });
 
+test('revokeSessions borra solo las sesiones del usuario y compara el id como texto', async () => {
+  pool.setNextResult([]);
+
+  await authService.revokeSessions(42);
+
+  const { sql, params } = pool.llamadas[0];
+  assert.match(sql, /^DELETE FROM session WHERE sess->'user'->>'id' = \$1$/);
+  assert.deepEqual(params, ['42'], 'JSONB devuelve el id como cadena');
+});
+
 // ------------------------------------------------------------
 // Búsqueda de usuarios
 // ------------------------------------------------------------

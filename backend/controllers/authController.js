@@ -213,6 +213,11 @@ async function updatePassword(req, res) {
     return responderError(req, res, 400, 'La contraseña actual no es correcta');
   }
 
+  // Revocar ANTES del UPDATE: si el UPDATE falla, la sesión robada ya murió;
+  // al revés quedaría viva hasta el próximo cambio de clave. La sesión de esta
+  // petición se regenera más abajo y sobrevive al cambio.
+  await authService.revokeSessions(userId);
+
   const user = await authService.updatePassword(userId, newPassword);
   if (!user) return responderError(req, res, 404, 'Usuario no encontrado');
 

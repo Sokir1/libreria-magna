@@ -308,6 +308,7 @@ function crearReqCambio({ body, session }) {
 test('updatePassword valida la actual, regenera la sesión y audita el cambio', async () => {
   const hash = await crearHash('ClaveActual1');
   pool.setNextResult([{ password: hash }]);
+  pool.setNextResult([]); // DELETE de las sesiones del usuario
   pool.setNextResult([USUARIA_CAMBIO]);
 
   const req = crearReqCambio({
@@ -339,6 +340,13 @@ test('updatePassword valida la actual, regenera la sesión y audita el cambio', 
   assert.notEqual(actualizacion.params[0], 'ClaveNueva2', 'guarda un hash, no la contraseña');
   assert.match(actualizacion.params[0], /^\$2[aby]\$/, 'el hash debe ser bcrypt');
 
+  const revocacion = pool.llamadas.find((llamada) => llamada.sql.includes('DELETE FROM session'));
+  assert.deepEqual(revocacion.params, ['9'], 'revoca las sesiones del usuario de la sesión');
+  assert.ok(
+    pool.llamadas.indexOf(revocacion) < pool.llamadas.indexOf(actualizacion),
+    'revoca antes de actualizar: si el UPDATE falla, la sesión robada ya murió'
+  );
+
   const auditoria = ultimaAuditoria();
   assert.ok(auditoria);
   assert.deepEqual(auditoria.params.slice(0, 4), [9, ACCIONES.AUTH_PASSWORD_CHANGED, 'user', 9]);
@@ -364,6 +372,11 @@ test('updatePassword con la contraseña actual incorrecta responde 400 sin tocar
     0,
     'no debe actualizar la contraseña'
   );
+  assert.equal(
+    pool.llamadas.filter((llamada) => llamada.sql.includes('DELETE FROM session')).length,
+    0,
+    'no revoca sesiones si la contraseña actual es incorrecta'
+  );
 
   const auditoria = ultimaAuditoria();
   assert.deepEqual(auditoria.params.slice(0, 4), [9, ACCIONES.AUTH_PASSWORD_CHANGE_FAILED, 'user', 9]);
@@ -372,6 +385,7 @@ test('updatePassword con la contraseña actual incorrecta responde 400 sin tocar
 test('updatePassword cambia solo la contraseña del usuario de la sesión', async () => {
   const hash = await crearHash('ClaveActual1');
   pool.setNextResult([{ password: hash }]);
+  pool.setNextResult([]); // DELETE de las sesiones del usuario
   pool.setNextResult([USUARIA_CAMBIO]);
 
   const req = crearReqCambio({

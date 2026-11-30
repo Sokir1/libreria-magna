@@ -59,6 +59,16 @@ async function updatePassword(userId, password) {
   return resultado.rows[0] || null;
 }
 
+/**
+ * Borra de la tabla `session` todas las sesiones persistidas del usuario.
+ * Se llama al cambiar la contraseña: una sesión robada muere en la próxima
+ * petición, sin esperar a que expire. El id se compara como texto porque
+ * `sess` es JSONB (`sess->'user'->>'id'` devuelve una cadena).
+ */
+async function revokeSessions(userId) {
+  await getPool().query("DELETE FROM session WHERE sess->'user'->>'id' = $1", [String(userId)]);
+}
+
 /** Listado paginado del panel admin, con búsqueda opcional por nombre/email. */
 async function getUsers({ page = 1, limit = 20, q, role } = {}) {
   const { pagina, tamano, offset } = normalizarPaginacion({ page, limit });
@@ -144,6 +154,7 @@ module.exports = {
   validatePassword,
   getPasswordHash,
   updatePassword,
+  revokeSessions,
   getUsers,
   updateUserRole,
   deleteUser,

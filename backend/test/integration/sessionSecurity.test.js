@@ -76,6 +76,82 @@ test('login regenera el id de sesión antes de autenticar', { skip }, async () =
   assert.equal(me.body.user.email, email);
 });
 
+test('cambiar la contraseña revoca las demás sesiones del usuario', { skip }, async () => {
+  const email = emailUnico('clave-revocada');
+  await crearUsuario({ email });
+
+  const clienteA = crearCliente(app);
+  const clienteB = crearCliente(app);
+  assert.equal((await clienteA.iniciarSesion(email, passwordPorDefecto)).status, 200);
+  assert.equal((await clienteB.iniciarSesion(email, passwordPorDefecto)).status, 200);
+  assert.equal((await clienteB.get('/api/books')).status, 200);
+
+  const cambio = await clienteA.put('/api/auth/password', {
+    currentPassword: passwordPorDefecto,
+    newPassword: 'ClaveNueva456',
+    confirmPassword: 'ClaveNueva456',
+  });
+  assert.equal(cambio.status, 200);
+
+  // La sesión de la petición se regeneró y sigue viva.
+  const sesionPropia = await clienteA.get('/api/auth/me');
+  assert.equal(sesionPropia.status, 200);
+  assert.equal(sesionPropia.body.user.email, email);
+
+  // La otra sesión del mismo usuario murió en el acto.
+  assert.equal((await clienteB.get('/api/books')).status, 401);
+
+  // En la tabla queda solo la sesión regenerada de esta petición.
+  const { rows: sesionesA } = await consulta(
+    'SELECT id FROM users WHERE email = $1',
+    [email]
+  );
+  const { rows: sesionesPropias } = await consulta(
+    `SELECT count(*)::int AS total FROM "session" WHERE sess->'user'->>'id' = $1`,
+    [String(sesionesA[0].id)]
+  );
+  assert.equal(sesionesPropias[0].total, 1);
+});
+
+test('la revocación no toca sesiones anónimas ni de otros usuarios', { skip }, async () => {
+  const emailA = emailUnico('clave-roja');
+  const emailB = emailUnico('clave-verde');
+  await crearUsuario({ email: emailA });
+  const usuarioB = await crearUsuario({ email: emailB });
+
+  const clienteA = crearCliente(app);
+  const clienteB = crearCliente(app);
+  assert.equal((await clienteA.iniciarSesion(emailA, passwordPorDefecto)).status, 200);
+  assert.equal((await clienteB.iniciarSesion(emailB, passwordPorDefecto)).status, 200);
+
+  // Sesión anónima: GET /api/csrf-token guarda una fila sin `user`.
+  const anonimo = crearCliente(app);
+  assert.equal(typeof (await anonimo.obtenerTokenCsrf()), 'string');
+  const { rows: anonimasAntes } = await consulta(
+    `SELECT count(*)::int AS total FROM "session" WHERE sess->'user' IS NULL`
+  );
+  assert.ok(anonimasAntes[0].total >= 1);
+
+  const cambio = await clienteA.put('/api/auth/password', {
+    currentPassword: passwordPorDefecto,
+    newPassword: 'ClaveNueva456',
+  });
+  assert.equal(cambio.status, 200);
+
+  // El usuario B no se ve afectado y su sesión sigue en la tabla.
+  assert.equal((await clienteB.get('/api/books')).status, 200);
+  const { rows: sesionesB } = await consulta(
+    `SELECT count(*)::int AS total FROM "session" WHERE sess->'user'->>'id' = $1`,
+    [String(usuarioB.id)]
+  );
+  assert.equal(sesionesB[0].total, 1);
+
+  const { rows: anonimasDespues } = await consulta(
+    `SELECT count(*)::int AS total FROM "session" WHERE sess->'user' IS NULL`
+  );
+  assert.equal(anonimasDespues[0].total, anonimasAntes[0].total);
+});
+
 test('un rol degradado se rechaza de inmediato sin volver a iniciar sesión', { skip }, async () => {
   const email = emailUnico('degradado');
   const usuario = await crearUsuario({ email, role: 'admin' });
