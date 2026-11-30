@@ -41,11 +41,12 @@ levantado a mano: arranca la app Express en el mismo proceso y la navega por
 
 `pg-mem` no implementa dos construcciones que usa `bookService`: `ILIKE ... ESCAPE`
 en la búsqueda y los agregados `FILTER (WHERE ...)` de `getStats`. El pool de la
-suite intercepta **solo esas dos consultas** para traducirlas y calcula las
-estadísticas en JavaScript. El resto del SQL de la aplicación pasa sin cambios,
-de modo que los controladores, servicios, rutas, esquemas y frontend son los de
-producción. El puente vive en `backend/test/e2e/app.e2e.test.js` y nunca se carga
-fuera de esta suite.
+suite intercepta solo esas dos consultas: traduce la búsqueda y calcula en
+JavaScript el resumen completo (incluido el bloque `temporal`, con terminados por
+año/mes, páginas, valoraciones por género y racha). El resto del SQL de la
+aplicación pasa sin cambios, de modo que los controladores, servicios, rutas,
+esquemas y frontend son los de producción. El puente vive en
+`backend/test/e2e/app.e2e.test.js` y nunca se carga fuera de esta suite.
 
 ## 3. Cobertura
 
@@ -55,6 +56,10 @@ fuera de esta suite.
 | 2. Tema               | El botón de tema alterna `data-theme`, actualiza `meta[name="theme-color"]`, persiste `tema` en `localStorage`, anuncia el cambio con `aria-live` y conserva la preferencia tras recargar (oscuro y vuelta a claro).                                                                                                                                                                                                            |
 | 3. Recorrido completo | Usuario sembrado en la base: login real, dashboard con estadísticas, catálogo, búsqueda por título, filtro por estado, alta desde `create-item.html`, edición de estado/calificación desde `edit-item.html`, borrado con el diálogo nativo y logout con sesión invalidada (`/api/auth/me` responde 401). Se contrastan los cambios contra la base.                                                                              |
 | 4. Accesibilidad      | Envío vacío del login con `aria-invalid`, `aria-describedby` y foco en el primer error; landmarks (`main`, `header`, `footer`, `nav` etiquetado); enlace de salto operable con Tab/Enter; región `aria-live` del tema; `<dialog>` con `aria-modal`, `aria-labelledby`, foco inicial, trampa de foco con Shift+Tab y devolución del foco al cerrar con Escape; contador del catálogo con `role="status"` y `aria-live="polite"`. |
+| 5. Panel de usuarios  | Paginación server-side, búsqueda por correo, filtro por rol, cambio de rol en la página 2, alta/baja y totales que se actualizan con `meta`. |
+| 6. Progreso de lectura | Validaciones de páginas y fechas, cálculo de porcentaje, persistencia de `pages_total`/`pages_read`/`started_at`/`finished_at` y contrato de la API con `progress_percent`. |
+| 7. Perfil             | «Miembro desde», edición de nombre/avatar, cambio de contraseña con re-login, 401 de la contraseña anterior y estadísticas anuales: tarjeta de terminados del año, comparación interanual y meta anual que cuenta solo el año en curso. |
+| 8. Estadísticas anuales | Dashboard con libros de dos años: comparación de terminados (delta), páginas totales y por año, mejor género por valoración y distribución mensual en `frontend/js/stats.js`. |
 
 Las pruebas usan `node:assert/strict` y esperas explícitas de Playwright
 (`waitForSelector`, `waitForFunction`, `waitForURL`), sin `sleep` fijos.

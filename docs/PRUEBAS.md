@@ -14,23 +14,21 @@ nativo `node:test` y `node:assert/strict`, sin frameworks adicionales.
 | Navegador (E2E) | `backend/test/e2e/` | No, `pg-mem` | Interfaz real en Edge, recorrido completo y accesibilidad básica. Se ejecuta aparte con `npm run test:e2e`. |
 
 `npm test` ejecuta las tres capas sin base (unitaria, HTTP e integración). Sin
-`TEST_DATABASE_URL`, las 45 pruebas de integración se omiten y el resultado sigue en
-verde:
+`TEST_DATABASE_URL`, las 53 pruebas de integración se omiten (el archivo declara
+`skip` y el runner las cuenta como omitidas) y el resultado sigue en verde:
 
 ```text
-ℹ tests 219
-ℹ pass 174
+ℹ tests 323
+ℹ pass 270
 ℹ fail 0
-ℹ skipped 45
+ℹ skipped 53
 ```
 
-Los 174 casos que pasan son pruebas reales (164 unitarias + 10 HTTP); los tres
-archivos auxiliares (`test/helpers/fakePool.js`, `test/support/cliente.js` y
-`test/support/db.js`) no declaran casos y el runner actual no los suma al total.
-Con `TEST_DATABASE_URL` apuntando a PostgreSQL 16 se ejecutan también las 45
-pruebas de integración, para 219 en total. La suite E2E de navegador queda fuera
-de `npm test` a propósito (el CI no instala Edge), suma 4 pruebas en `test/e2e/` y
-se ejecuta aparte con `npm run test:e2e`; se documenta en [E2E.md](E2E.md).
+Los 270 que pasan son pruebas reales (260 unitarias + 10 HTTP). Con
+`TEST_DATABASE_URL` apuntando a PostgreSQL 16 se ejecutan también las 53 pruebas
+de integración, para 323 en total. La suite E2E de navegador queda fuera de
+`npm test` a propósito (el CI no instala Edge), suma 8 pruebas en `test/e2e/` y se
+ejecuta aparte con `npm run test:e2e`; se documenta en [E2E.md](E2E.md).
 
 ## 2. Suite unitaria y HTTP
 
@@ -42,7 +40,8 @@ manejador de errores en producción arrancan procesos hijos aislados.
 | Archivo | Casos | Qué verifica |
 | --- | ---: | --- |
 | `test/unit/schemas.test.js` | 47 | Cada esquema zod con casos válidos e inválidos: correo, contraseña débil, calificación 0–5, estado/género/rol, longitudes, `page`/`limit`, orden permitido, `all`, `search`, `scope`, exportación, importación de hasta 100 libros, ids y mensajes en español. |
-| `test/unit/bookService.test.js` | 27 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` agregado, exportación CSV con neutralización de fórmulas, importación transaccional y propagación de errores del pool. |
+| `test/unit/bookService.test.js` | 30 | SQL parametrizado del CRUD: paginación, orden por lista blanca, búsqueda que escapa `%`, `_` y `\`, propiedad en `UPDATE`/`DELETE`, `getStats` agregado con bloque temporal (años, meses, páginas, géneros y delta interanual), racha de lectura, exportación CSV con neutralización de fórmulas, importación transaccional y propagación de errores del pool. |
+| `test/unit/statsController.test.js` | 2 | `GET /api/books/stats` responde 200 con el resumen y `temporal` usando el id de la sesión, y la ruta real responde 401 sin sesión antes de consultar la base. |
 | `test/unit/controllers.test.js` | 15 | `bookController` y `userController` con servicios mockeados: alcance admin (`scope=all`/alias `all`), precedencia de `q`, exportación JSON/CSV, importación transaccional, 404 de recursos ajenos, mapeo del error PostgreSQL 22001 a 400, auditoría de cambio de rol y baja, y bloqueo del autoborrado. |
 | `test/unit/authService.test.js` | 12 | Hash bcrypt distinto por llamada, verificación correcta/incorrecta, detección de correo existente, proyecciones públicas sin contraseña, paginación de usuarios y perfil. |
 | `test/unit/authController.test.js` | 9 | `regenerateSession` conserva solo estado no autenticado, login y registro regeneran antes de fijar el usuario, callback de Google, login fallido sin regenerar, logout con destrucción de sesión y limpieza de cookie, y acciones `AUTH_LOGIN`/`AUTH_LOGIN_FAILED`/`AUTH_REGISTER` en `audit_logs`. |

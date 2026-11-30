@@ -866,7 +866,9 @@ paths:
         calificaciones, los géneros más frecuentes y los últimos libros
         terminados del usuario autenticado, calculados en una sola consulta.
         `averageRating` es un número con un decimal y vale `0` si no hay libros
-        calificados.
+        calificados. El bloque `temporal` agrupa por `finished_at`: terminados
+        por año y mes, páginas leídas, promedio por género, comparación con el
+        año anterior y racha de actividad.
       responses:
         "200":
           description: Estadísticas del catálogo propio.
@@ -902,6 +904,39 @@ paths:
                       status: leido
                       cover_url: ""
                       updated_at: "2026-01-20T18:30:00.000Z"
+                  temporal:
+                    currentYear: 2026
+                    previousYear: 2025
+                    completedByYear:
+                      - year: 2026
+                        count: 4
+                      - year: 2025
+                        count: 2
+                    completedByMonth:
+                      - month: 1
+                        count: 1
+                      - month: 3
+                        count: 2
+                    pagesRead:
+                      total: 3200
+                      thisYear: 900
+                      lastYear: 400
+                      byYear:
+                        - year: 2026
+                          pages: 900
+                        - year: 2025
+                          pages: 400
+                    averageRatingByGenre:
+                      - genre: Ficción
+                        averageRating: 4.5
+                        count: 4
+                    yearComparison:
+                      currentYear: 2026
+                      previousYear: 2025
+                      completedThisYear: 4
+                      completedLastYear: 2
+                      delta: 2
+                    readingStreakDays: 5
         "401":
           $ref: "#/components/responses/NoAutorizado"
         "429":
@@ -2373,6 +2408,7 @@ components:
         - averageRating
         - topGenres
         - recentCompleted
+        - temporal
       properties:
         totalBooks:
           type: integer
@@ -2423,6 +2459,161 @@ components:
           description: Últimos libros con estado `leido`.
           items:
             $ref: "#/components/schemas/LibroTerminado"
+        temporal:
+          $ref: "#/components/schemas/EstadisticasTemporales"
+    EstadisticasTemporales:
+      type: object
+      description: |
+        Agregados por `finished_at`. Un libro está terminado cuando tiene fecha
+        de fin, aunque su estado siga en `leyendo`.
+      required:
+        - currentYear
+        - previousYear
+        - completedByYear
+        - completedByMonth
+        - pagesRead
+        - averageRatingByGenre
+        - yearComparison
+        - readingStreakDays
+      properties:
+        currentYear:
+          type: integer
+          description: Año en curso según la fecha del servidor.
+          example: 2026
+        previousYear:
+          type: integer
+          description: Año anterior al actual.
+          example: 2025
+        completedByYear:
+          type: array
+          description: Libros terminados por año, de más reciente a más antiguo.
+          items:
+            type: object
+            required:
+              - year
+              - count
+            properties:
+              year:
+                type: integer
+                example: 2026
+              count:
+                type: integer
+                minimum: 0
+                example: 4
+        completedByMonth:
+          type: array
+          description: Libros terminados por mes del año en curso, con meses ascendentes.
+          items:
+            type: object
+            required:
+              - month
+              - count
+            properties:
+              month:
+                type: integer
+                minimum: 1
+                maximum: 12
+                example: 3
+              count:
+                type: integer
+                minimum: 0
+                example: 2
+        pagesRead:
+          type: object
+          description: |
+            `total` suma todos los libros; `thisYear` y `lastYear`, solo las
+            páginas de libros terminados en cada año.
+          required:
+            - total
+            - thisYear
+            - lastYear
+            - byYear
+          properties:
+            total:
+              type: integer
+              minimum: 0
+              example: 3200
+            thisYear:
+              type: integer
+              minimum: 0
+              example: 900
+            lastYear:
+              type: integer
+              minimum: 0
+              example: 400
+            byYear:
+              type: array
+              items:
+                type: object
+                required:
+                  - year
+                  - pages
+                properties:
+                  year:
+                    type: integer
+                    example: 2026
+                  pages:
+                    type: integer
+                    minimum: 0
+                    example: 900
+        averageRatingByGenre:
+          type: array
+          description: Promedio de valoración por género, de mayor a menor promedio.
+          items:
+            type: object
+            required:
+              - genre
+              - averageRating
+              - count
+            properties:
+              genre:
+                type: string
+                example: Ficción
+              averageRating:
+                type: number
+                format: float
+                minimum: 0
+                maximum: 5
+                example: 4.5
+              count:
+                type: integer
+                minimum: 1
+                example: 4
+        yearComparison:
+          type: object
+          description: Comparación de terminados entre el año en curso y el anterior.
+          required:
+            - currentYear
+            - previousYear
+            - completedThisYear
+            - completedLastYear
+            - delta
+          properties:
+            currentYear:
+              type: integer
+              example: 2026
+            previousYear:
+              type: integer
+              example: 2025
+            completedThisYear:
+              type: integer
+              minimum: 0
+              example: 4
+            completedLastYear:
+              type: integer
+              minimum: 0
+              example: 2
+            delta:
+              type: integer
+              description: completedThisYear - completedLastYear.
+              example: 2
+        readingStreakDays:
+          type: integer
+          minimum: 0
+          description: |
+            Días consecutivos con un libro terminado o una marca de progreso.
+            Si hoy no hay actividad, cuenta desde ayer.
+          example: 5
     TopGenero:
       type: object
       required:
