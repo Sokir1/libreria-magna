@@ -206,6 +206,15 @@ cd backend
 npm test
 ```
 
+## CI
+
+El workflow `.github/workflows/ci.yml` construye la imagen en **cada PR** y en
+cada push a `main`. GitHub Actions no permite `paths` a nivel de job, así que no
+se puede limitar la matriz a los PR que tocan Docker: el coste es una build por
+PR. El smoke de portadas corre sobre un volumen nuevo después de construir la
+imagen y protege el comportamiento post-merge; el `chown` del arranque rápido
+repara el volumen persistente sin borrar datos.
+
 ## Solución de problemas
 
 - **Falta `.env`**: `Copy-Item .env.example .env` y ajusta los valores.
