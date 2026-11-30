@@ -587,6 +587,16 @@ test('el token CSRF anónimo no se persiste en la sesión', () => {
   }
 });
 
+test('emitir el token limpia el csrfToken heredado de una sesión anónima', () => {
+  const req = { cookies: {}, session: { csrfToken: 'viejo' } };
+  const res = crearRes();
+  emitirTokenCsrf(req, res);
+
+  assert.equal(typeof res.cuerpo.csrfToken, 'string');
+  assert.equal(req.session.csrfToken, undefined);
+  assert.equal('csrfToken' in req.session, false);
+});
+
 test('el token CSRF queda atado a una sesión autenticada', () => {
   const req = { cookies: {}, session: { user: { id: 1 } } };
   const res = crearRes();

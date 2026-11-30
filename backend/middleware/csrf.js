@@ -63,6 +63,10 @@ function emitirTokenCsrf(req, res) {
   // fila por GET anónimo. Si la sesión no tiene token (por ejemplo, tras
   // regenerarla al iniciar sesión), csrf-csrf sigue validando la cookie.
   if (req.session && req.session.user) req.session.csrfToken = csrfToken;
+  // Una sesión anónima creada por versiones anteriores conserva el token
+  // viejo. Si además perdió la cookie `lm.csrf`, el guard compararía contra
+  // ese valor y el login respondería 403; se limpia el heredado.
+  else if (req.session) delete req.session.csrfToken;
 
   res.set('Cache-Control', 'no-store');
   res.json({ csrfToken });

@@ -24,8 +24,10 @@ const {
   limpiar,
   crearUsuario,
   emailUnico,
+  consulta,
   cerrarBase,
 } = require('../support/db');
+const request = require('supertest');
 const app = require('../../app');
 const poolApp = require('../../config/db');
 const { crearCliente } = require('../support/cliente');
@@ -228,6 +230,54 @@ test('POST con token CSRF responde 2xx y mantiene la sesión', { skip }, async (
   const me = await cliente.get('/api/auth/me');
   assert.equal(me.status, 200);
   assert.equal(me.body.user.email, email);
+});
+
+test('una sesión anónima heredada con csrfToken viejo no bloquea el login', { skip }, async () => {
+  assert.ok(baseUrl, 'la app con configuración real debe estar levantada');
+
+  // Creamos una sesión real para obtener un `lm.sid` firmado y después la
+  // degradamos por SQL al estado que dejaba la versión anterior: sin `user`
+  // pero con el `csrfToken` atado a la sesión autenticada.
+  const email = emailUnico('csrf-heredado');
+  await crearUsuario({ email });
+  const cliente = crearCliente(baseUrl);
+  const login = await cliente.iniciarSesion(email, passwordPorDefecto);
+  assert.equal(login.status, 200);
+
+  const cookieSesion = (login.headers['set-cookie'] || []).find((cookie) => cookie.startsWith('lm.sid='));
+  assert.ok(cookieSesion, 'el login debe entregar lm.sid');
+  const soloSesion = cookieSesion.split(';')[0];
+
+  // El binding real solo se escribe para sesiones autenticadas.
+  await cliente.obtenerTokenCsrf({ forzar: true });
+
+  const { rows } = await consulta(
+    `UPDATE "session" SET sess = (sess::jsonb - 'user')::json
+     WHERE sess->'user'->>'email' = $1
+     RETURNING sid`,
+    [email]
+  );
+  assert.equal(rows.length, 1, 'la sesión autenticada debe existir en la tabla');
+
+  // El navegador conserva lm.sid pero perdió lm.csrf: pide un token nuevo.
+  const emision = await request(baseUrl).get('/api/csrf-token').set('Cookie', soloSesion);
+  assert.equal(emision.status, 200);
+  assert.equal(typeof emision.body.csrfToken, 'string');
+  const cookieCsrf = (emision.headers['set-cookie'] || []).find((cookie) => cookie.startsWith('lm.csrf='));
+  assert.ok(cookieCsrf, 'el emisor debe entregar lm.csrf');
+  const soloCsrf = cookieCsrf.split(';')[0];
+
+  // El guard ya no debe comparar contra el token heredado: el login llega a
+  // la ruta y autentica en vez de cortar con un 403 de CSRF. Se usa la
+  // contraseña correcta para no consumir el cupo del limitador de fallos.
+  const intento = await request(baseUrl)
+    .post('/api/auth/login')
+    .set('Cookie', `${soloSesion}; ${soloCsrf}`)
+    .set('x-csrf-token', emision.body.csrfToken)
+    .send({ email, password: passwordPorDefecto });
+
+  assert.notEqual(intento.status, 403, 'el token heredado no debe bloquear el login');
+  assert.equal(intento.status, 200);
 });
 
 test('sexto intento de login fallido responde 429 con la configuración real', { skip }, async () => {
