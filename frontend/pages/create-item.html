@@ -40,7 +40,7 @@
               type="text"
               id="title"
               name="title"
-              maxlength="255"
+              maxlength="300"
               autocomplete="off"
               placeholder="Ej. Cien años de soledad"
               required
@@ -56,7 +56,7 @@
               type="text"
               id="author"
               name="author"
-              maxlength="255"
+              maxlength="200"
               autocomplete="off"
               placeholder="Ej. Gabriel García Márquez"
               required
@@ -142,10 +142,12 @@
                 id="notes"
                 name="notes"
                 rows="5"
-                maxlength="4000"
+                maxlength="2000"
                 placeholder="¿Qué te pareció? ¿Qué subrayarías?"
-                aria-describedby="notes-ayuda"></textarea>
-              <p class="campo__ayuda" id="notes-ayuda">Máximo 4000 caracteres.</p>
+                aria-describedby="notes-ayuda notes-error"
+                data-error-id="notes-error"></textarea>
+              <p class="campo__ayuda" id="notes-ayuda">Máximo 2000 caracteres.</p>
+              <p class="campo__error" id="notes-error" aria-live="polite"></p>
             </div>
           </div>
 

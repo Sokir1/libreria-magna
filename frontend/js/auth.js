@@ -6,6 +6,11 @@
   'use strict';
 
   const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  // Misma política que backend/schemas/auth.js (passwordRegistro).
+  const RE_LETRA = /[A-Za-z]/;
+  const RE_NUMERO = /[0-9]/;
+  const PASSWORD_MIN = 8;
+  const PASSWORD_MAX = 72;
   const PAGINAS_PERMITIDAS = new Set([
     'index.html',
     'dashboard.html',
@@ -59,6 +64,23 @@
     campo.addEventListener('blur', () => validarCampo(campo, idError));
   }
 
+  // Devuelve el mensaje del primer requisito incumplido, o '' si es válida.
+  function mensajePasswordRegistro(valor) {
+    if (valor.length < PASSWORD_MIN) {
+      return `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.`;
+    }
+    if (valor.length > PASSWORD_MAX) {
+      return `La contraseña no puede superar los ${PASSWORD_MAX} caracteres.`;
+    }
+    if (!RE_LETRA.test(valor)) {
+      return 'La contraseña debe incluir al menos una letra.';
+    }
+    if (!RE_NUMERO.test(valor)) {
+      return 'La contraseña debe incluir al menos un número.';
+    }
+    return '';
+  }
+
   function validarCampo(campo, idError) {
     if (!campo) return true;
     const valor = campo.value.trim();
@@ -77,7 +99,15 @@
         return false;
       }
     } else if (campo.id === 'password') {
-      if (campo.value.length < 6) {
+      // El registro aplica la política del backend; el login conserva su
+      // comprobación histórica para no bloquear cuentas anteriores.
+      if (campo.form?.id === 'register-form') {
+        const mensaje = mensajePasswordRegistro(campo.value);
+        if (mensaje) {
+          ui.marcarErrorCampo(campo, mensaje, idError);
+          return false;
+        }
+      } else if (campo.value.length < 6) {
         ui.marcarErrorCampo(campo, 'La contraseña debe tener al menos 6 caracteres.', idError);
         return false;
       }

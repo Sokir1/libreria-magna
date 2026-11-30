@@ -228,6 +228,22 @@ async function esperarLibros(page, cantidad) {
   );
 }
 
+async function esperarFilasUsuarios(page, cantidad) {
+  await page.waitForFunction(
+    (total) => document.querySelectorAll('#users-table tr[data-id]').length === total,
+    cantidad,
+    { timeout: 20000 }
+  );
+}
+
+async function esperarContadorUsuarios(page, texto) {
+  await page.waitForFunction(
+    (esperado) => document.getElementById('usuarios-contador')?.textContent === esperado,
+    texto,
+    { timeout: 20000 }
+  );
+}
+
 async function iniciarSesion(page, email, password = PASSWORD_E2E) {
   await page.goto(`${baseUrl}/login.html`, { waitUntil: 'load' });
   await page.waitForSelector('#login-form');
@@ -584,5 +600,152 @@ test(
       return abierto !== null && !abierto.open;
     });
     assert.equal(await page.evaluate(() => document.activeElement?.dataset?.accion), 'eliminar');
+  }
+);
+
+test(
+  '5. el panel de usuarios pagina en el servidor, busca por correo y filtra por rol',
+  { timeout: 120000 },
+  async (t) => {
+    // 10 cuentas en total: la administradora (id 1) y 9 personas (ids 2–10).
+    // Con limit=8 la página 1 muestra 8 filas y la página 2 las 2 más antiguas.
+    const admin = await crearUsuarioE2E({
+      email: 'admin.panel@example.com',
+      name: 'Administradora Panel',
+      role: 'admin',
+    });
+    for (let indice = 1; indice <= 9; indice += 1) {
+      await crearUsuarioE2E({
+        email: `persona${indice}@example.com`,
+        name: `Persona ${indice}`,
+      });
+    }
+
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, admin.email, admin.password);
+    await page.goto(`${baseUrl}/admin.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#users-table tr[data-id]', { timeout: 20000 });
+    await esperarFilasUsuarios(page, 8);
+    await esperarContadorUsuarios(page, 'Mostrando 1–8 de 10 usuarios');
+    await page.waitForFunction(
+      () => document.getElementById('admin-total-users')?.textContent === '10',
+      undefined,
+      { timeout: 20000 }
+    );
+
+    // Los controles nuevos son accesibles y el contador anuncia resultados.
+    assert.equal(
+      await page.getAttribute('#admin-usuarios-busqueda', 'aria-label'),
+      'Buscar usuarios por nombre o correo'
+    );
+    assert.equal(await page.getAttribute('#admin-usuarios-rol', 'aria-label'), 'Filtrar usuarios por rol');
+    assert.equal(await page.getAttribute('#usuarios-contador', 'role'), 'status');
+    assert.equal((await page.locator('#usuarios-indicador').textContent()).trim(), 'Página 1 de 2');
+    assert.equal(await page.locator('#paginacion-usuarios').isVisible(), true);
+
+    // La meta del endpoint confirma el limit=8 y las dos páginas.
+    const paginaDosApi = await page.evaluate(async () => {
+      const respuesta = await fetch('/api/users?page=2&limit=8', {
+        headers: { Accept: 'application/json' },
+      });
+      return { status: respuesta.status, cuerpo: await respuesta.json() };
+    });
+    assert.equal(paginaDosApi.status, 200);
+    assert.deepEqual(paginaDosApi.cuerpo.meta, { page: 2, limit: 8, total: 10, totalPages: 2 });
+    assert.deepEqual(
+      paginaDosApi.cuerpo.data.map((usuario) => usuario.email),
+      ['persona1@example.com', 'admin.panel@example.com']
+    );
+
+    // Navegación server-side a la página 2.
+    await page.click('#usuarios-siguiente');
+    await esperarFilasUsuarios(page, 2);
+    await esperarContadorUsuarios(page, 'Mostrando 9–10 de 10 usuarios');
+    assert.equal((await page.locator('#usuarios-indicador').textContent()).trim(), 'Página 2 de 2');
+    assert.deepEqual(await page.locator('#users-table tr[data-id] .tabla__correo').allInnerTexts(), [
+      'persona1@example.com',
+      'admin.panel@example.com',
+    ]);
+    assert.match(
+      await page.locator('#users-table tr[data-id]', { hasText: 'admin.panel@example.com' }).innerText(),
+      /Tu cuenta/
+    );
+
+    // Búsqueda por correo: el total y la única fila corresponden.
+    await page.fill('#admin-usuarios-busqueda', 'persona7@example.com');
+    await esperarFilasUsuarios(page, 1);
+    await esperarContadorUsuarios(page, 'Mostrando 1–1 de 1 usuario');
+    assert.equal((await page.locator('#usuarios-indicador').textContent()).trim(), 'Página 1 de 1');
+    const filaBuscada = page.locator('#users-table tr[data-id]');
+    assert.equal((await filaBuscada.locator('.tabla__correo').innerText()).trim(), 'persona7@example.com');
+    assert.match(await filaBuscada.innerText(), /Persona 7/);
+
+    await page.fill('#admin-usuarios-busqueda', '');
+    await esperarFilasUsuarios(page, 8);
+    await esperarContadorUsuarios(page, 'Mostrando 1–8 de 10 usuarios');
+
+    // Filtro por rol: solo la administradora.
+    await page.selectOption('#admin-usuarios-rol', 'admin');
+    await esperarFilasUsuarios(page, 1);
+    await esperarContadorUsuarios(page, 'Mostrando 1–1 de 1 usuario');
+    const filaAdmin = page.locator('#users-table tr[data-id]');
+    assert.equal((await filaAdmin.locator('.tabla__correo').innerText()).trim(), 'admin.panel@example.com');
+    assert.equal((await filaAdmin.locator('.insignia').textContent()).trim(), 'Administrador');
+
+    await page.selectOption('#admin-usuarios-rol', '');
+    await esperarFilasUsuarios(page, 8);
+    await esperarContadorUsuarios(page, 'Mostrando 1–8 de 10 usuarios');
+
+    // Cambiar rol en la página 2 recarga esa página con el dato del servidor.
+    await page.click('#usuarios-siguiente');
+    await esperarFilasUsuarios(page, 2);
+    const filaPersona1 = page.locator('#users-table tr[data-id]', { hasText: 'persona1@example.com' });
+    await filaPersona1.locator('select[data-accion="rol"]').selectOption('visitante');
+    const dialogoRol = page.locator('dialog.confirmacion[open]');
+    await dialogoRol.waitFor({ timeout: 10000 });
+    await dialogoRol.locator('[data-accion="aceptar"]').click();
+    await page.waitForFunction(
+      () => {
+        const filas = [...document.querySelectorAll('#users-table tr[data-id]')];
+        const fila = filas.find((elemento) => elemento.textContent.includes('persona1@example.com'));
+        return fila?.querySelector('.insignia')?.textContent.trim() === 'Visitante';
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+    const { rows: rolActualizado } = await poolMemoria.query('SELECT role FROM users WHERE email = $1', [
+      'persona1@example.com',
+    ]);
+    assert.equal(rolActualizado[0].role, 'visitante');
+
+    // Eliminar recarga la página actual y actualiza los totales.
+    await page
+      .locator('#users-table tr[data-id]', { hasText: 'persona1@example.com' })
+      .locator('[data-accion="eliminar"]')
+      .click();
+    const dialogoBaja = page.locator('dialog.confirmacion[open]');
+    await dialogoBaja.waitFor({ timeout: 10000 });
+    await dialogoBaja.locator('[data-accion="aceptar"]').click();
+    await esperarFilasUsuarios(page, 1);
+    await esperarContadorUsuarios(page, 'Mostrando 9–9 de 9 usuarios');
+    await page.waitForFunction(
+      () => document.getElementById('admin-total-users')?.textContent === '9',
+      undefined,
+      { timeout: 20000 }
+    );
+    assert.equal((await page.locator('#usuarios-indicador').textContent()).trim(), 'Página 2 de 2');
+
+    const { rows: restantes } = await poolMemoria.query('SELECT COUNT(*)::int AS total FROM users');
+    assert.equal(restantes[0].total, 9);
+    const { rows: eliminado } = await poolMemoria.query('SELECT id FROM users WHERE email = $1', [
+      'persona1@example.com',
+    ]);
+    assert.equal(eliminado.length, 0);
+
+    assertSinErroresDePagina(diagnostico, 'panel de usuarios');
   }
 );

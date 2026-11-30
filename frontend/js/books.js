@@ -9,6 +9,9 @@
   const TAMANOS_PAGINA = [6, 8, 12];
   const TAMANO_POR_DEFECTO = 8;
   const ESTADOS = new Set(['por_leer', 'leyendo', 'leido', 'abandonado']);
+  // Límites de backend/schemas/books.js: el formulario no debe aceptar nada
+  // que el backend vaya a rechazar con 400.
+  const LONGITUDES_MAXIMAS = Object.freeze({ title: 300, author: 200, notes: 2000 });
 
   function tamanoPaginaPreferido() {
     try {
@@ -665,20 +668,38 @@
     const titulo = document.getElementById('title');
     const autor = document.getElementById('author');
     const portada = document.getElementById('cover_url');
+    const notas = document.getElementById('notes');
 
     if (!datos.title) {
       ui.marcarErrorCampo(titulo, 'El título es obligatorio.', 'title-error');
       valido = false;
-    } else if (datos.title.length > 255) {
-      ui.marcarErrorCampo(titulo, 'El título no puede superar los 255 caracteres.', 'title-error');
+    } else if (datos.title.length > LONGITUDES_MAXIMAS.title) {
+      ui.marcarErrorCampo(
+        titulo,
+        `El título no puede superar los ${LONGITUDES_MAXIMAS.title} caracteres.`,
+        'title-error'
+      );
       valido = false;
     }
 
     if (!datos.author) {
       ui.marcarErrorCampo(autor, 'El autor es obligatorio.', 'author-error');
       valido = false;
-    } else if (datos.author.length > 255) {
-      ui.marcarErrorCampo(autor, 'El autor no puede superar los 255 caracteres.', 'author-error');
+    } else if (datos.author.length > LONGITUDES_MAXIMAS.author) {
+      ui.marcarErrorCampo(
+        autor,
+        `El autor no puede superar los ${LONGITUDES_MAXIMAS.author} caracteres.`,
+        'author-error'
+      );
+      valido = false;
+    }
+
+    if (datos.notes.length > LONGITUDES_MAXIMAS.notes) {
+      ui.marcarErrorCampo(
+        notas,
+        `Las notas no pueden superar los ${LONGITUDES_MAXIMAS.notes} caracteres.`,
+        'notes-error'
+      );
       valido = false;
     }
 

@@ -26,10 +26,13 @@
     const estado = {
       usuarios: [],
       usuariosTotal: 0,
+      usuariosTotalPaginas: 0,
+      usuariosPagina: 1,
+      usuariosBusqueda: '',
+      usuariosRol: '',
+      usuariosSecuencia: 0,
       libros: [],
-      pagina: 1,
       usuarioActual: null,
-      cargando: false,
       librosPagina: 1,
       librosTotal: 0,
       librosTotalPaginas: 0,
@@ -46,6 +49,8 @@
     const botonSiguiente = document.getElementById('usuarios-siguiente');
     const indicador = document.getElementById('usuarios-indicador');
     const contador = document.getElementById('usuarios-contador');
+    const entradaUsuarios = document.getElementById('admin-usuarios-busqueda');
+    const filtroUsuarios = document.getElementById('admin-usuarios-rol');
 
     const tbodyLibros = document.getElementById('admin-books-table');
     const librosContador = document.getElementById('admin-libros-contador');
@@ -56,6 +61,7 @@
     const entradaLibros = document.getElementById('admin-libros-busqueda');
     const filtroLibros = document.getElementById('admin-libros-estado');
 
+    let temporizadorUsuarios = null;
     let temporizadorLibros = null;
 
     function anunciar(mensaje) {
@@ -101,11 +107,16 @@
     }
 
     function renderUsuarios() {
-      const total = estado.usuarios.length;
-      const paginas = Math.max(1, Math.ceil(total / TAMANO_PAGINA));
-      estado.pagina = Math.min(Math.max(1, estado.pagina), paginas);
-      const inicio = (estado.pagina - 1) * TAMANO_PAGINA;
-      const visibles = estado.usuarios.slice(inicio, inicio + TAMANO_PAGINA);
+      const total = estado.usuariosTotal;
+      const paginas = Math.max(1, estado.usuariosTotalPaginas);
+      const inicio = (estado.usuariosPagina - 1) * TAMANO_PAGINA;
+      const visibles = estado.usuarios;
+
+      if (estado.usuariosPagina > paginas && total > 0) {
+        estado.usuariosPagina = paginas;
+        cargarUsuarios();
+        return;
+      }
 
       if (contador) {
         contador.textContent = total
@@ -114,7 +125,12 @@
       }
 
       if (!visibles.length) {
-        tbody.innerHTML = filaVacia('Todavía no hay cuentas registradas.', false);
+        tbody.innerHTML = filaVacia(
+          estado.usuariosBusqueda || estado.usuariosRol
+            ? 'No hay usuarios que coincidan con la búsqueda o el filtro.'
+            : 'Todavía no hay cuentas registradas.',
+          false
+        );
         if (paginacion) paginacion.hidden = true;
         return;
       }
@@ -137,9 +153,9 @@
         .join('');
 
       if (paginacion) paginacion.hidden = total <= 0;
-      if (botonAnterior) botonAnterior.disabled = estado.pagina <= 1;
-      if (botonSiguiente) botonSiguiente.disabled = estado.pagina >= paginas;
-      if (indicador) indicador.textContent = `Página ${estado.pagina} de ${paginas}`;
+      if (botonAnterior) botonAnterior.disabled = estado.usuariosPagina <= 1;
+      if (botonSiguiente) botonSiguiente.disabled = estado.usuariosPagina >= paginas;
+      if (indicador) indicador.textContent = `Página ${estado.usuariosPagina} de ${paginas}`;
     }
 
     function actualizarTotalUsuarios(total) {
@@ -155,27 +171,65 @@
     }
 
     async function cargarUsuarios() {
-      if (estado.cargando) return;
-      estado.cargando = true;
+      const secuencia = ++estado.usuariosSecuencia;
       ui.ocultarAlerta(errorEl);
       tbody.innerHTML = ui.skeleton('tabla', 6);
       if (paginacion) paginacion.hidden = true;
 
+      // El backend pagina, busca por nombre/email y filtra por rol: la tabla
+      // nunca trae más de una página. Los parámetros vacíos se omiten solos.
+      const parametros = new URLSearchParams({
+        page: String(estado.usuariosPagina),
+        limit: String(TAMANO_PAGINA),
+        q: estado.usuariosBusqueda,
+        role: estado.usuariosRol,
+      });
+
       try {
-        const respuesta = await api.get('/users');
+        const respuesta = await api.get(`/users?${parametros.toString()}`);
+        if (secuencia !== estado.usuariosSecuencia) return;
+
+        const meta = respuesta?.meta || {};
         estado.usuarios = main.normalizarLista(respuesta, ['users', 'usuarios']);
-        estado.usuariosTotal = Number(respuesta?.meta?.total ?? estado.usuarios.length) || 0;
-        actualizarTotalUsuarios(estado.usuariosTotal);
+        estado.usuariosTotal = Number(meta.total) || 0;
+        estado.usuariosTotalPaginas = Number(meta.totalPages) || 0;
+
+        // Si una baja dejó la página actual sin filas, vuelve a la última.
+        if (estado.usuariosPagina > estado.usuariosTotalPaginas && estado.usuariosTotalPaginas > 0) {
+          estado.usuariosPagina = estado.usuariosTotalPaginas;
+          return cargarUsuarios();
+        }
+
+        if (!estado.usuariosBusqueda && !estado.usuariosRol) {
+          actualizarTotalUsuarios(estado.usuariosTotal);
+        }
         renderUsuarios();
-        anunciar(`${estado.usuarios.length} usuarios cargados.`);
+        anunciar(
+          estado.usuariosBusqueda || estado.usuariosRol
+            ? `${estado.usuariosTotal} usuarios coinciden con la búsqueda o el filtro.`
+            : `${estado.usuariosTotal} usuarios cargados.`
+        );
       } catch (error) {
+        if (secuencia !== estado.usuariosSecuencia) return;
         const mensaje = error?.message || 'No se pudieron cargar los usuarios.';
         ui.mostrarAlerta(errorEl, mensaje);
         ui.toast(mensaje, 'error');
         tbody.innerHTML = filaVacia(mensaje, true);
+        if (contador) contador.textContent = 'No se pudieron cargar los usuarios.';
         if (paginacion) paginacion.hidden = true;
-      } finally {
-        estado.cargando = false;
+      }
+    }
+
+    /**
+     * Total global de cuentas, independiente de la búsqueda y el filtro de la
+     * tabla: usa meta.total de una consulta paginada de una fila.
+     */
+    async function cargarResumenUsuarios() {
+      try {
+        const respuesta = await api.get('/users?limit=1');
+        actualizarTotalUsuarios(respuesta?.meta?.total);
+      } catch {
+        /* El panel sigue siendo usable aunque falle el resumen. */
       }
     }
 
@@ -327,15 +381,11 @@
       select.setAttribute('aria-busy', 'true');
       try {
         await api.put(`/users/${encodeURIComponent(id)}/role`, { role: rolNuevo });
-        if (usuario) usuario.role = rolNuevo;
-        select.dataset.rolActual = rolNuevo;
-        const insignia = select.closest('tr')?.querySelector('.insignia');
-        if (insignia) {
-          insignia.className = `insignia ${CLASES_ROL[rolNuevo] || 'insignia--usuario'}`;
-          insignia.textContent = ETIQUETAS_ROL[rolNuevo] || rolNuevo;
-        }
         ui.toast(`Rol de ${nombre} actualizado a ${ETIQUETAS_ROL[rolNuevo] || rolNuevo}.`, 'exito');
         anunciar(`Rol actualizado para ${nombre}.`);
+        // Recarga la página actual: si hay filtro por rol, la fila puede salir
+        // de la lista, y el servidor sigue siendo la fuente de verdad.
+        await cargarUsuarios();
       } catch (error) {
         select.value = rolAnterior;
         const mensaje = error?.message || 'No se pudo actualizar el rol.';
@@ -362,16 +412,15 @@
       ui.setLoading(boton, true);
       try {
         await api.del(`/users/${encodeURIComponent(id)}`);
-        estado.usuarios = estado.usuarios.filter((item) => String(item.id) !== String(id));
-        const paginas = Math.max(1, Math.ceil(estado.usuarios.length / TAMANO_PAGINA));
-        if (estado.pagina > paginas) estado.pagina = paginas;
-        estado.usuariosTotal = Math.max(0, estado.usuariosTotal - 1);
-        renderUsuarios();
-        actualizarTotalUsuarios(estado.usuariosTotal);
-        cargarResumenLibros();
-        cargarLibros();
+        ui.setLoading(boton, false);
         ui.toast(`Se eliminó la cuenta de ${nombre}.`, 'exito');
         anunciar(`Usuario ${nombre} eliminado.`);
+        cargarResumenUsuarios();
+        cargarResumenLibros();
+        cargarLibros();
+        // Recarga la página actual; si quedó vacía, cargarUsuarios vuelve a la
+        // última página disponible.
+        await cargarUsuarios();
       } catch (error) {
         ui.setLoading(boton, false);
         const mensaje = error?.message || 'No se pudo eliminar el usuario.';
@@ -432,21 +481,37 @@
       });
     }
 
+    function irAPaginaUsuarios(destino) {
+      const paginas = Math.max(1, estado.usuariosTotalPaginas);
+      const pagina = Math.min(Math.max(1, destino), paginas);
+      if (pagina === estado.usuariosPagina) return;
+      estado.usuariosPagina = pagina;
+      cargarUsuarios();
+    }
+
     if (botonAnterior) {
-      botonAnterior.addEventListener('click', () => {
-        if (estado.pagina > 1) {
-          estado.pagina -= 1;
-          renderUsuarios();
-        }
-      });
+      botonAnterior.addEventListener('click', () => irAPaginaUsuarios(estado.usuariosPagina - 1));
     }
     if (botonSiguiente) {
-      botonSiguiente.addEventListener('click', () => {
-        const paginas = Math.max(1, Math.ceil(estado.usuarios.length / TAMANO_PAGINA));
-        if (estado.pagina < paginas) {
-          estado.pagina += 1;
-          renderUsuarios();
-        }
+      botonSiguiente.addEventListener('click', () => irAPaginaUsuarios(estado.usuariosPagina + 1));
+    }
+
+    if (entradaUsuarios) {
+      entradaUsuarios.addEventListener('input', () => {
+        estado.usuariosBusqueda = entradaUsuarios.value.trim();
+        window.clearTimeout(temporizadorUsuarios);
+        temporizadorUsuarios = window.setTimeout(() => {
+          estado.usuariosPagina = 1;
+          cargarUsuarios();
+        }, 300);
+      });
+    }
+
+    if (filtroUsuarios) {
+      filtroUsuarios.addEventListener('change', () => {
+        estado.usuariosRol = filtroUsuarios.value;
+        estado.usuariosPagina = 1;
+        cargarUsuarios();
       });
     }
 
@@ -485,7 +550,7 @@
         window.setTimeout(() => window.location.assign('dashboard.html'), 2600);
         return;
       }
-      Promise.all([cargarUsuarios(), cargarResumenLibros(), cargarLibros()]);
+      Promise.all([cargarUsuarios(), cargarResumenUsuarios(), cargarResumenLibros(), cargarLibros()]);
     });
   }
 
