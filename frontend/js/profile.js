@@ -176,6 +176,18 @@
       avatarEl.textContent = '';
       if (src) {
         const imagen = document.createElement('img');
+        // La CSP solo permite `img-src 'self' data:`: una URL externa (por
+        // ejemplo, un avatar de Google) puede no cargar. Si falla, caemos a la
+        // inicial sin dejar el ícono roto. `{ once: true }` evita reentradas y
+        // cada render crea un `<img>` nuevo.
+        imagen.addEventListener(
+          'error',
+          () => {
+            avatarEl.textContent = inicialDe(usuario?.name);
+            avatarEl.classList.remove('perfil__avatar--imagen');
+          },
+          { once: true }
+        );
         imagen.src = src;
         imagen.alt = '';
         imagen.decoding = 'async';
