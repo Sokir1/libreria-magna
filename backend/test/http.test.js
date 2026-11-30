@@ -55,7 +55,10 @@ test('la CSP es estricta: solo mismo origen y sin CDN heredados', async () => {
     assert.match(csp, /frame-ancestors 'none'/);
     assert.doesNotMatch(
       csp,
-      /cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com/,
+      // Hosts completos, delimitados por el inicio/fin de la CSP o por los
+      // separadores de la lista de fuentes (espacio o «;»). Así no se marcan
+      // como CDN hosts que solo comparten prefijo o sufijo con este dominio.
+      /(?:^|[\s;])(?:https?:\/\/)?(?:cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)(?:[:/]|[\s;]|$)/,
       `la CSP no debe permitir CDNs: ${csp}`
     );
     assert.doesNotMatch(csp, /https:/, `la CSP no debe permitir orígenes externos: ${csp}`);
@@ -71,7 +74,12 @@ test('Swagger UI conserva su CSP propia con inline y responde la especificación
   assert.match(csp, /script-src 'self' 'unsafe-inline'/);
   assert.match(csp, /style-src 'self' 'unsafe-inline'/);
   assert.match(csp, /img-src 'self' data:/);
-  assert.doesNotMatch(csp, /cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com/);
+  assert.doesNotMatch(
+    csp,
+    // Igual que en la prueba anterior: solo hosts completos, nunca prefijos o
+    // sufijos de otros dominios.
+    /(?:^|[\s;])(?:https?:\/\/)?(?:cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com)(?:[:/]|[\s;]|$)/
+  );
   assert.match(await docs.text(), /swagger-ui/i);
 
   const especificacion = await fetch(base + '/api/docs.json');

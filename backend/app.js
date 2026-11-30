@@ -122,7 +122,16 @@ app.get('/:page.html', (req, res) => {
     return res.status(400).json({ error: 'Nombre de pagina invalido' });
   }
 
-  res.sendFile(path.join(pagesDir, `${page}.html`), (err) => {
+  // Defensa en profundidad contra path traversal (CWE-22): además de la
+  // validación anterior, resolvemos la ruta final y exigimos que quede dentro
+  // de pagesDir. Si esa validación se relajara en el futuro, esta comprobación
+  // sigue impidiendo servir archivos fuera del directorio de páginas.
+  const archivo = path.resolve(pagesDir, `${page}.html`);
+  if (!archivo.startsWith(pagesDir + path.sep)) {
+    return res.status(400).json({ error: 'Nombre de pagina invalido' });
+  }
+
+  res.sendFile(archivo, (err) => {
     if (err && !res.headersSent) {
       res.status(404).json({ error: 'Pagina no encontrada' });
     }
