@@ -36,11 +36,13 @@ info:
 
     **Límites de peticiones.** El limitador global admite 300 peticiones cada
     15 minutos por IP. Login: 5 intentos fallidos cada 15 minutos. Registro:
-    10 cada hora. Escrituras sobre libros: 60 cada 15 minutos. Al superarlos se
-    responde `429`. La documentación (`/api/docs` y `/api/docs.json`) está
-    excluida del limitador global para que la UI cargue siempre.
+    10 cada hora. Escrituras sobre libros y préstamos: 60 cada 15 minutos. Al
+    superarlos se responde `429`. La documentación (`/api/docs` y
+    `/api/docs.json`) está excluida del limitador global para que la UI cargue
+    siempre.
 
-    **Fechas.** Los `TIMESTAMP` de PostgreSQL viajan como cadenas ISO 8601.
+    **Fechas.** Los `TIMESTAMP` de PostgreSQL viajan como cadenas ISO 8601;
+    `due_date` viaja como fecha AAAA-MM-DD para no depender de la zona horaria.
   contact:
     name: Equipo de Librería Magna
     email: equipo@libreriamagna.example
@@ -56,6 +58,8 @@ tags:
     description: Registro, login, sesión, perfil y flujo de Google OAuth 2.0.
   - name: Libros
     description: CRUD del catálogo personal, búsqueda, estadísticas, paginación, exportación e importación masiva.
+  - name: Préstamos
+    description: Registro de libros prestados, vencimientos, devoluciones e historial por libro.
   - name: Usuarios
     description: Administración de cuentas y roles; requiere rol `admin`.
   - name: Documentación
@@ -1132,6 +1136,273 @@ paths:
         "500":
           $ref: "#/components/responses/ErrorInterno"
 
+  /api/loans:
+    get:
+      tags:
+        - Préstamos
+      operationId: listLoans
+      summary: Listar préstamos con paginación
+      description: |
+        Devuelve los préstamos del usuario autenticado, del más reciente al
+        más antiguo. `state=active` incluye todo lo que sigue sin devolverse
+        (también lo vencido); `state=overdue` lo limita a los vencidos y
+        `state=returned` a los ya devueltos. `book_id` filtra el historial de
+        un libro concreto.
+
+        El dueño va siempre en el `WHERE`, así que un préstamo ajeno nunca
+        aparece. El vencimiento se calcula contra `CURRENT_DATE` y cada fila
+        incluye `state` (`active`, `overdue` o `returned`).
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/EstadoPrestamo"
+        - $ref: "#/components/parameters/LibroPrestamo"
+      responses:
+        "200":
+          description: Página de préstamos del usuario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaPrestamos"
+              example:
+                data:
+                  - id: 3
+                    user_id: 2
+                    book_id: 7
+                    loaned_to: Marta
+                    loaned_at: "2026-02-01T00:00:00.000Z"
+                    due_date: "2026-02-15"
+                    returned_at: null
+                    notes: ""
+                    state: overdue
+                    book_title: Cien años de soledad
+                    book_author: Gabriel García Márquez
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 1
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    post:
+      tags:
+        - Préstamos
+      operationId: createLoan
+      summary: Registrar un préstamo
+      description: |
+        Registra que un libro del usuario salió prestado. `book_id` debe ser
+        un libro propio: uno ajeno o inexistente responde `404`. El dueño del
+        préstamo sale siempre de la sesión y `loaned_at` toma la fecha y hora
+        actuales si no se envía. Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrestamoCrear"
+            example:
+              book_id: 7
+              loaned_to: Marta
+              due_date: "2026-02-15"
+              notes: Devolver en la reunión del club.
+      responses:
+        "201":
+          description: Préstamo registrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - loan
+                properties:
+                  message:
+                    type: string
+                    const: Préstamo registrado
+                  loan:
+                    $ref: "#/components/schemas/Prestamo"
+              example:
+                message: Préstamo registrado
+                loan:
+                  id: 3
+                  user_id: 2
+                  book_id: 7
+                  loaned_to: Marta
+                  loaned_at: "2026-02-01T00:00:00.000Z"
+                  due_date: "2026-02-15"
+                  returned_at: null
+                  notes: Devolver en la reunión del club.
+                  state: active
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/loans/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdPrestamo"
+    put:
+      tags:
+        - Préstamos
+      operationId: updateLoan
+      summary: Editar un préstamo (por ejemplo, extender el vencimiento)
+      description: |
+        Actualización parcial de `loaned_to`, `due_date` y `notes`. El body
+        debe incluir al menos un campo. Un préstamo inexistente o ajeno
+        responde `404`; uno ya devuelto responde `409` porque su historial no
+        se reescribe. Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrestamoActualizar"
+            example:
+              due_date: "2026-03-01"
+      responses:
+        "200":
+          description: Préstamo actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - loan
+                properties:
+                  message:
+                    type: string
+                    const: Préstamo actualizado
+                  loan:
+                    $ref: "#/components/schemas/Prestamo"
+              example:
+                message: Préstamo actualizado
+                loan:
+                  id: 3
+                  user_id: 2
+                  book_id: 7
+                  loaned_to: Marta
+                  loaned_at: "2026-02-01T00:00:00.000Z"
+                  due_date: "2026-03-01"
+                  returned_at: null
+                  notes: ""
+                  state: active
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "409":
+          description: El préstamo ya fue devuelto y no se puede editar.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              example:
+                error: El préstamo ya fue devuelto
+                requestId: null
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/loans/{id}/return:
+    parameters:
+      - $ref: "#/components/parameters/IdPrestamo"
+    put:
+      tags:
+        - Préstamos
+      operationId: returnLoan
+      summary: Marcar un préstamo como devuelto
+      description: |
+        Guarda `returned_at` con la fecha y hora actuales, o con la fecha
+        enviada en el body para registrar una devolución pasada. Un préstamo
+        inexistente o ajeno responde `404`; uno ya devuelto responde `409`.
+        Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrestamoDevolucion"
+            example:
+              returned_at: "2026-02-20"
+      responses:
+        "200":
+          description: Préstamo devuelto.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - loan
+                properties:
+                  message:
+                    type: string
+                    const: Préstamo devuelto
+                  loan:
+                    $ref: "#/components/schemas/Prestamo"
+              example:
+                message: Préstamo devuelto
+                loan:
+                  id: 3
+                  user_id: 2
+                  book_id: 7
+                  loaned_to: Marta
+                  loaned_at: "2026-02-01T00:00:00.000Z"
+                  due_date: "2026-02-15"
+                  returned_at: "2026-02-20T00:00:00.000Z"
+                  notes: ""
+                  state: returned
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "409":
+          description: El préstamo ya había sido devuelto.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              example:
+                error: El préstamo ya fue devuelto
+                requestId: null
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
   /api/users:
     get:
       tags:
@@ -1557,6 +1828,37 @@ components:
         format: int64
         minimum: 1
       example: 3
+    IdPrestamo:
+      name: id
+      in: path
+      required: true
+      description: Identificador entero positivo del préstamo.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 3
+    EstadoPrestamo:
+      name: state
+      in: query
+      required: false
+      description: |
+        Filtra por estado del préstamo. `active` incluye lo que sigue sin
+        devolverse (también lo vencido), `overdue` solo lo vencido y
+        `returned` lo ya devuelto.
+      schema:
+        $ref: "#/components/schemas/EstadoPrestamo"
+      example: active
+    LibroPrestamo:
+      name: book_id
+      in: query
+      required: false
+      description: Filtra el historial de préstamos de un libro concreto del usuario.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 7
   schemas:
     Rol:
       type: string
@@ -1575,6 +1877,17 @@ components:
         - leido
         - abandonado
       example: leyendo
+    EstadoPrestamo:
+      type: string
+      description: |
+        Estado calculado de un préstamo: `active` sigue prestado y aún no
+        venció, `overdue` sigue prestado con el vencimiento pasado y
+        `returned` ya volvió.
+      enum:
+        - active
+        - returned
+        - overdue
+      example: active
     Genero:
       type: string
       description: Género literario del catálogo de la interfaz.
@@ -1891,6 +2204,156 @@ components:
             usarse para calcular totales.
           items:
             $ref: "#/components/schemas/LibroConPropietario"
+    Prestamo:
+      type: object
+      description: |
+        Préstamo de un libro tal como lo devuelven el alta, la edición y la
+        devolución. `state` se calcula en la consulta contra `CURRENT_DATE`.
+      required:
+        - id
+        - user_id
+        - book_id
+        - loaned_to
+        - loaned_at
+        - due_date
+        - returned_at
+        - notes
+        - state
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 3
+        user_id:
+          type: integer
+          format: int64
+          description: Dueño del libro; sale siempre de la sesión al crear.
+          example: 2
+        book_id:
+          type: integer
+          format: int64
+          description: Libro prestado; debe pertenecer al mismo usuario.
+          example: 7
+        loaned_to:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Nombre de la persona a la que se prestó el libro.
+          example: Marta
+        loaned_at:
+          type: string
+          format: date-time
+          description: Fecha y hora en que salió el libro.
+          example: "2026-02-01T00:00:00.000Z"
+        due_date:
+          type: string
+          format: date
+          description: Fecha de vencimiento en formato AAAA-MM-DD.
+          example: "2026-02-15"
+        returned_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: Fecha y hora de devolución; `null` mientras siga prestado.
+          example: null
+        notes:
+          type: string
+          maxLength: 2000
+          description: Nota personal; cadena vacía si no hay.
+          example: ""
+        state:
+          $ref: "#/components/schemas/EstadoPrestamo"
+    PrestamoConLibro:
+      allOf:
+        - $ref: "#/components/schemas/Prestamo"
+        - type: object
+          required:
+            - book_title
+            - book_author
+          properties:
+            book_title:
+              type: string
+              description: Título del libro prestado.
+              example: Cien años de soledad
+            book_author:
+              type: string
+              description: Autor o autora del libro prestado.
+              example: Gabriel García Márquez
+    PaginaPrestamos:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/PrestamoConLibro"
+        meta:
+          $ref: "#/components/schemas/MetaPaginacion"
+    PrestamoCrear:
+      type: object
+      required:
+        - book_id
+        - loaned_to
+        - due_date
+      properties:
+        book_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Libro propio que se presta.
+          example: 7
+        loaned_to:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Nombre de la persona a la que se presta.
+          example: Marta
+        loaned_at:
+          type: string
+          format: date
+          description: Fecha del préstamo; si falta se usa la fecha y hora actuales.
+          example: "2026-02-01"
+        due_date:
+          type: string
+          format: date
+          description: Fecha de vencimiento en formato AAAA-MM-DD.
+          example: "2026-02-15"
+        notes:
+          type: string
+          maxLength: 2000
+          default: ""
+          example: Devolver en la reunión del club.
+    PrestamoActualizar:
+      type: object
+      minProperties: 1
+      description: Subconjunto de los campos editables de un préstamo; al menos uno.
+      properties:
+        loaned_to:
+          type: string
+          minLength: 1
+          maxLength: 120
+          example: Marta Rivas
+        due_date:
+          type: string
+          format: date
+          description: Nuevo vencimiento en formato AAAA-MM-DD.
+          example: "2026-03-01"
+        notes:
+          type: string
+          maxLength: 2000
+          example: Extendido una semana.
+    PrestamoDevolucion:
+      type: object
+      description: Cuerpo opcional de la devolución.
+      properties:
+        returned_at:
+          type: string
+          format: date
+          description: Fecha de devolución; si falta se usa la fecha y hora actuales.
+          example: "2026-02-20"
     PaginaUsuarios:
       type: object
       required:
