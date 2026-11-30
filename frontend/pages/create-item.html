@@ -113,6 +113,75 @@
         </div>
       </fieldset>
 
+      <fieldset class="formulario__grupo formulario__grupo--progreso">
+        <legend>Progreso de lectura</legend>
+        <div class="formulario__grid">
+          <div class="campo">
+            <label for="pages_total">Páginas totales <span class="texto-tenue">(opcional)</span></label>
+            <input
+              class="campo__control"
+              type="number"
+              id="pages_total"
+              name="pages_total"
+              min="1"
+              step="1"
+              inputmode="numeric"
+              placeholder="Ej. 320"
+              aria-describedby="pages_total-ayuda pages_total-error"
+              data-error-id="pages_total-error">
+            <p class="campo__ayuda" id="pages_total-ayuda">Con este dato calculamos el porcentaje de avance.</p>
+            <p class="campo__error" id="pages_total-error" aria-live="polite"></p>
+          </div>
+
+          <div class="campo">
+            <label for="pages_read">Páginas leídas</label>
+            <input
+              class="campo__control"
+              type="number"
+              id="pages_read"
+              name="pages_read"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              value="0"
+              aria-describedby="pages_read-ayuda pages_read-error"
+              data-error-id="pages_read-error">
+            <p class="campo__ayuda" id="pages_read-ayuda">No puede superar las páginas totales.</p>
+            <p class="campo__error" id="pages_read-error" aria-live="polite"></p>
+          </div>
+
+          <div class="campo">
+            <label for="started_at">Fecha de inicio <span class="texto-tenue">(opcional)</span></label>
+            <input
+              class="campo__control"
+              type="date"
+              id="started_at"
+              name="started_at"
+              aria-describedby="started_at-error"
+              data-error-id="started_at-error">
+            <p class="campo__error" id="started_at-error" aria-live="polite"></p>
+          </div>
+
+          <div class="campo">
+            <label for="finished_at">Fecha de fin <span class="texto-tenue">(opcional)</span></label>
+            <input
+              class="campo__control"
+              type="date"
+              id="finished_at"
+              name="finished_at"
+              aria-describedby="finished_at-ayuda finished_at-error"
+              data-error-id="finished_at-error">
+            <p class="campo__ayuda" id="finished_at-ayuda">Requiere una fecha de inicio. El estado se cambia a mano.</p>
+            <p class="campo__error" id="finished_at-error" aria-live="polite"></p>
+          </div>
+
+          <div class="progreso-resumen campo--ancho" id="progreso-resumen" hidden aria-live="polite">
+            <p class="progreso-resumen__texto" id="progreso-resumen-texto"></p>
+            <progress class="progreso-resumen__barra" id="progreso-resumen-barra" max="100" value="0">0 %</progress>
+          </div>
+        </div>
+      </fieldset>
+
       <fieldset class="formulario__grupo">
         <legend>Portada y notas</legend>
         <div class="formulario__grid formulario__grid--portada">

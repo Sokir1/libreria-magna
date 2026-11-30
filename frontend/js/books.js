@@ -38,6 +38,59 @@
     return error?.name === 'AbortError' || controlador?.signal?.aborted === true;
   }
 
+  /* ============================================================
+     PROGRESO DE LECTURA
+     ============================================================ */
+  /**
+   * Porcentaje entero de avance. Debe coincidir con
+   * services/bookService.js: null sin páginas totales y acotado a 100.
+   */
+  function calcularProgreso(pagesRead, pagesTotal) {
+    const total = Number(pagesTotal);
+    if (!Number.isFinite(total) || total <= 0) return null;
+    const leidas = Number(pagesRead);
+    const acotadas = Number.isFinite(leidas) ? Math.min(Math.max(leidas, 0), total) : 0;
+    return Math.round((acotadas / total) * 100);
+  }
+
+  function porcentajeProgreso(libro) {
+    const porcentaje = libro?.progress_percent;
+    if (porcentaje !== null && porcentaje !== undefined) {
+      const numero = Number(porcentaje);
+      if (Number.isFinite(numero)) return Math.max(0, Math.min(100, Math.round(numero)));
+    }
+    return calcularProgreso(libro?.pages_read, libro?.pages_total);
+  }
+
+  function fechaISOValida(valor) {
+    if (!valor) return true;
+    const fecha = new Date(`${valor}T00:00:00.000Z`);
+    return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === valor;
+  }
+
+  function leerEnteroOpcional(id) {
+    const campo = document.getElementById(id);
+    if (!campo) return null;
+    const valor = campo.value.trim();
+    if (valor === '') return null;
+    const numero = Number(valor);
+    return Number.isFinite(numero) ? numero : NaN;
+  }
+
+  function progresoHTML(libro) {
+    const porcentaje = porcentajeProgreso(libro);
+    if (porcentaje === null) return '';
+
+    const total = Number(libro?.pages_total) || 0;
+    const leidas = Math.min(Number(libro?.pages_read) || 0, total);
+    return (
+      '<div class="libro__progreso">' +
+      `<progress class="libro__progreso-barra" max="100" value="${porcentaje}" aria-label="Progreso de lectura: ${porcentaje} %">${porcentaje} %</progress>` +
+      `<span class="libro__progreso-texto">${porcentaje} % · ${leidas} de ${total} páginas</span>` +
+      '</div>'
+    );
+  }
+
   function libroCard(libro, opciones = {}) {
     const id = libro?.id;
     const titulo = texto(libro?.title, 'Libro sin título');
@@ -76,6 +129,7 @@
       ui.badgeEstado(libro?.status) +
       '<span class="libro__rating">' + ui.formatearRating(libro?.rating) + '</span>' +
       '</div>' +
+      progresoHTML(libro) +
       (notas ? `<p class="libro__notas">“${ui.escapeHTML(recortar(notas, 90))}”</p>` : '') +
       (propietario ? `<p class="libro__propietario">${ui.escapeHTML(propietario)}</p>` : '') +
       '</div></article>'
@@ -652,6 +706,7 @@
   const MENSAJE_URL_PORTADA = 'Ingresa una URL http(s) o una ruta local que empiece con /.';
 
   function leerFormulario() {
+    const paginasLeidas = leerEnteroOpcional('pages_read');
     return {
       title: document.getElementById('title')?.value.trim() || '',
       author: document.getElementById('author')?.value.trim() || '',
@@ -660,6 +715,10 @@
       rating: Number(document.getElementById('rating')?.value) || 0,
       cover_url: document.getElementById('cover_url')?.value.trim() || '',
       notes: document.getElementById('notes')?.value.trim() || '',
+      pages_total: leerEnteroOpcional('pages_total'),
+      pages_read: paginasLeidas === null ? 0 : paginasLeidas,
+      started_at: document.getElementById('started_at')?.value || null,
+      finished_at: document.getElementById('finished_at')?.value || null,
     };
   }
 
@@ -669,6 +728,10 @@
     const autor = document.getElementById('author');
     const portada = document.getElementById('cover_url');
     const notas = document.getElementById('notes');
+    const paginasTotales = document.getElementById('pages_total');
+    const paginasLeidas = document.getElementById('pages_read');
+    const fechaInicio = document.getElementById('started_at');
+    const fechaFin = document.getElementById('finished_at');
 
     if (!datos.title) {
       ui.marcarErrorCampo(titulo, 'El título es obligatorio.', 'title-error');
@@ -722,6 +785,61 @@
       valido = false;
     }
 
+    if (datos.pages_total !== null && (!Number.isInteger(datos.pages_total) || datos.pages_total <= 0)) {
+      ui.marcarErrorCampo(
+        paginasTotales,
+        'Las páginas totales deben ser un número entero mayor que cero.',
+        'pages_total-error'
+      );
+      valido = false;
+    }
+
+    if (!Number.isInteger(datos.pages_read) || datos.pages_read < 0) {
+      ui.marcarErrorCampo(
+        paginasLeidas,
+        'Las páginas leídas deben ser un número entero mayor o igual a cero.',
+        'pages_read-error'
+      );
+      valido = false;
+    }
+
+    if (
+      Number.isInteger(datos.pages_total) &&
+      Number.isInteger(datos.pages_read) &&
+      datos.pages_read > datos.pages_total
+    ) {
+      ui.marcarErrorCampo(
+        paginasLeidas,
+        'Las páginas leídas no pueden superar las páginas totales.',
+        'pages_read-error'
+      );
+      valido = false;
+    }
+
+    if (!fechaISOValida(datos.started_at)) {
+      ui.marcarErrorCampo(fechaInicio, 'La fecha de inicio no es válida.', 'started_at-error');
+      valido = false;
+    }
+
+    if (!fechaISOValida(datos.finished_at)) {
+      ui.marcarErrorCampo(fechaFin, 'La fecha de fin no es válida.', 'finished_at-error');
+      valido = false;
+    } else if (datos.finished_at && !datos.started_at) {
+      ui.marcarErrorCampo(
+        fechaFin,
+        'La fecha de fin requiere una fecha de inicio.',
+        'finished_at-error'
+      );
+      valido = false;
+    } else if (datos.finished_at && datos.started_at && datos.finished_at < datos.started_at) {
+      ui.marcarErrorCampo(
+        fechaFin,
+        'La fecha de fin no puede ser anterior a la fecha de inicio.',
+        'finished_at-error'
+      );
+      valido = false;
+    }
+
     if (!valido) ui.enfocarPrimerError(formulario);
     return valido;
   }
@@ -772,6 +890,45 @@
     });
   }
 
+  /** Resumen vivo del progreso mientras se cargan páginas totales/leídas. */
+  function actualizarResumenProgreso() {
+    const contenedor = document.getElementById('progreso-resumen');
+    const texto = document.getElementById('progreso-resumen-texto');
+    const barra = document.getElementById('progreso-resumen-barra');
+    if (!contenedor || !texto || !barra) return;
+
+    const total = leerEnteroOpcional('pages_total');
+    const leidasRaw = leerEnteroOpcional('pages_read');
+    const leidas = leidasRaw === null ? 0 : leidasRaw;
+    const porcentaje = calcularProgreso(leidas, total);
+
+    if (
+      porcentaje === null ||
+      !Number.isFinite(total) ||
+      total <= 0 ||
+      !Number.isFinite(leidas) ||
+      leidas < 0 ||
+      leidas > total
+    ) {
+      contenedor.hidden = true;
+      return;
+    }
+
+    contenedor.hidden = false;
+    texto.textContent = `${porcentaje} % leído · ${leidas} de ${total} páginas`;
+    barra.value = porcentaje;
+    barra.textContent = `${porcentaje} %`;
+    barra.setAttribute('aria-label', `Progreso de lectura: ${porcentaje} %`);
+  }
+
+  function conectarProgreso() {
+    ['pages_total', 'pages_read'].forEach((id) => {
+      const campo = document.getElementById(id);
+      if (campo) campo.addEventListener('input', actualizarResumenProgreso);
+    });
+    actualizarResumenProgreso();
+  }
+
   async function guardarLibro(evento, formulario, esEdicion) {
     evento.preventDefault();
     limpiarErroresFormulario(formulario);
@@ -806,8 +963,13 @@
       document.getElementById('author'),
       document.getElementById('cover_url'),
       document.getElementById('notes'),
+      document.getElementById('pages_total'),
+      document.getElementById('pages_read'),
+      document.getElementById('started_at'),
+      document.getElementById('finished_at'),
     ]);
     configurarVistaPrevia();
+    conectarProgreso();
     actualizarVistaPrevia();
 
     requireSession().then((usuario) => {
@@ -833,8 +995,13 @@
       document.getElementById('author'),
       document.getElementById('cover_url'),
       document.getElementById('notes'),
+      document.getElementById('pages_total'),
+      document.getElementById('pages_read'),
+      document.getElementById('started_at'),
+      document.getElementById('finished_at'),
     ]);
     configurarVistaPrevia();
+    conectarProgreso();
 
     function mostrarNoEncontrado(mensaje) {
       if (cargando) cargando.hidden = true;
@@ -873,6 +1040,13 @@
         document.getElementById('rating').value = String(libro.rating || 0);
         document.getElementById('cover_url').value = libro.cover_url || '';
         document.getElementById('notes').value = libro.notes || '';
+        const totalPaginas = document.getElementById('pages_total');
+        const leidasPaginas = document.getElementById('pages_read');
+        if (totalPaginas) totalPaginas.value = libro.pages_total ?? '';
+        if (leidasPaginas) leidasPaginas.value = String(libro.pages_read ?? 0);
+        document.getElementById('started_at').value = String(libro.started_at || '').slice(0, 10);
+        document.getElementById('finished_at').value = String(libro.finished_at || '').slice(0, 10);
+        actualizarResumenProgreso();
         actualizarVistaPrevia();
         if (cargando) cargando.hidden = true;
         if (contenedorFormulario) contenedorFormulario.hidden = false;

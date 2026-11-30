@@ -1313,6 +1313,26 @@ code {
   text-transform: uppercase;
 }
 
+.libro__progreso {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.55rem;
+}
+
+.libro__progreso-barra {
+  flex: 0 0 84px;
+  height: 8px;
+  accent-color: var(--color-primario);
+}
+
+.libro__progreso-texto {
+  color: var(--color-texto-tenue);
+  font-family: var(--fuente-ui);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
 .libro-dia {
   display: grid;
   grid-template-columns: 170px minmax(0, 1fr);
@@ -1650,6 +1670,31 @@ code {
   display: flex;
   flex-direction: column;
   gap: var(--espacio-4);
+}
+
+.progreso-resumen {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-3);
+  padding: 0.7rem 0.9rem;
+  border: 1px dashed var(--color-borde-fuerte);
+  border-radius: var(--radio-1);
+  background: var(--color-superficie-2);
+}
+
+.progreso-resumen__texto {
+  margin: 0;
+  color: var(--color-texto-suave);
+  font-family: var(--fuente-ui);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+.progreso-resumen__barra {
+  flex: 1;
+  min-width: 120px;
+  height: 10px;
+  accent-color: var(--color-primario);
 }
 
 .formulario__acciones {
