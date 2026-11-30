@@ -28,7 +28,7 @@ async function createUser({ name, email, password, role = 'user' }) {
   const resultado = await getPool().query(
     `INSERT INTO users (name, email, password, role)
      VALUES ($1, $2, $3, $4)
-     RETURNING id, name, email, role, created_at`,
+     RETURNING id, name, email, role, avatar_url, created_at`,
     [name, email, hashedPassword, role]
   );
   return resultado.rows[0];
@@ -36,6 +36,27 @@ async function createUser({ name, email, password, role = 'user' }) {
 
 async function validatePassword(plainPassword, hashedPassword) {
   return bcrypt.compare(plainPassword, hashedPassword);
+}
+
+/** Hash de la contraseña del usuario, solo para verificar la contraseña actual. */
+async function getPasswordHash(userId) {
+  const resultado = await getPool().query('SELECT password FROM users WHERE id = $1', [userId]);
+  return resultado.rows[0] ? resultado.rows[0].password : null;
+}
+
+/**
+ * Reemplaza la contraseña del usuario por su hash bcrypt.
+ * Devuelve la fila pública (nunca la columna `password`).
+ */
+async function updatePassword(userId, password) {
+  const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+  const resultado = await getPool().query(
+    `UPDATE users SET password = $1
+      WHERE id = $2
+      RETURNING id, name, email, role, avatar_url, created_at`,
+    [hashedPassword, userId]
+  );
+  return resultado.rows[0] || null;
 }
 
 /** Listado paginado del panel admin, con búsqueda opcional por nombre/email. */
@@ -121,6 +142,8 @@ module.exports = {
   findUserById,
   createUser,
   validatePassword,
+  getPasswordHash,
+  updatePassword,
   getUsers,
   updateUserRole,
   deleteUser,

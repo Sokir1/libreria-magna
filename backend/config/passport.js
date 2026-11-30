@@ -29,7 +29,7 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
             result = await pool.query(
               `INSERT INTO users (name, email, password, role, avatar_url)
            VALUES ($1, $2, $3, 'user', $4)
-           RETURNING id, name, email, role, avatar_url`,
+           RETURNING id, name, email, role, avatar_url, created_at`,
               [name, email, 'GOOGLE_AUTH_NO_PASSWORD', profile.photos?.[0]?.value || '']
             );
             user = result.rows[0];
@@ -48,9 +48,10 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
 passport.serializeUser((user, done) => done(null, user.id));
 passport.deserializeUser(async (id, done) => {
   try {
-    const result = await pool.query('SELECT id, name, email, role, avatar_url FROM users WHERE id = $1', [
-      id,
-    ]);
+    const result = await pool.query(
+      'SELECT id, name, email, role, avatar_url, created_at FROM users WHERE id = $1',
+      [id]
+    );
     done(null, result.rows[0]);
   } catch (err) {
     done(err, null);
