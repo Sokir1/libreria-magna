@@ -100,6 +100,9 @@ app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth/register', registerLimiter);
 
 app.use('/api/auth', authRoutes);
+// Rutas con datos del usuario: quedan detrás del guard CSRF global montado en
+// el paso 6, igual que books y users. El guard solo exime GET/HEAD/OPTIONS y
+// las rutas de salud, token y callback de Google.
 app.use('/api/books', writeLimiter, bookRoutes);
 app.use('/api/loans', writeLimiter, loanRoutes);
 app.use('/api/wishlist', writeLimiter, wishlistRoutes);

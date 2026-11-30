@@ -189,6 +189,24 @@ test('POST sin token CSRF responde 403 con la configuración real', { skip }, as
   assert.ok(respuesta.body.requestId, 'el error debe incluir requestId');
 });
 
+test('las escrituras de wishlist sin token CSRF responden 403', { skip }, async () => {
+  assert.ok(baseUrl, 'la app con configuración real debe estar levantada');
+
+  const cliente = crearCliente(baseUrl);
+  const peticiones = [
+    ['POST', () => cliente.post('/api/wishlist', { title: 'Dune' }, { csrf: false })],
+    ['PUT', () => cliente.put('/api/wishlist/1', { title: 'Dune' }, { csrf: false })],
+    ['DELETE', () => cliente.delete('/api/wishlist/1', { csrf: false })],
+  ];
+
+  for (const [metodo, peticion] of peticiones) {
+    const respuesta = await peticion();
+    assert.equal(respuesta.status, 403, `${metodo} /api/wishlist debe exigir token CSRF`);
+    assert.equal(respuesta.body.error, 'Token CSRF inválido o ausente');
+    assert.ok(respuesta.body.requestId, `${metodo} debe incluir requestId en el 403`);
+  }
+});
+
 test('POST con token CSRF responde 2xx y mantiene la sesión', { skip }, async () => {
   assert.ok(baseUrl, 'la app con configuración real debe estar levantada');
 

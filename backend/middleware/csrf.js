@@ -42,6 +42,8 @@ const utilidadesCsrf = doubleCsrf({
   skipCsrfProtection: (req) => config.isTest || rutaExenta(req.path),
 });
 
+const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 function emitirTokenCsrf(req, res) {
   let csrfToken;
 
@@ -54,11 +56,42 @@ function emitirTokenCsrf(req, res) {
     csrfToken = utilidadesCsrf.generateToken(req, res, true);
   }
 
+  // Defensa en profundidad: además del double-submit de csrf-csrf, el token
+  // queda atado a la sesión. El guard compara ambos valores cuando la sesión
+  // ya emitió un token; si aún no lo hizo (por ejemplo, tras regenerar la
+  // sesión al iniciar sesión), csrf-csrf sigue validando la cookie firmada.
+  if (req.session) req.session.csrfToken = csrfToken;
+
   res.set('Cache-Control', 'no-store');
   res.json({ csrfToken });
 }
 
+/**
+ * Guard CSRF global. La comparación explícita entre la cabecera y el token
+ * de la sesión complementa a csrf-csrf y deja el chequeo de doble envío a la
+ * vista del análisis estático; la validación criptográfica de la cookie la
+ * sigue haciendo la librería.
+ */
+function csrfProtection(req, res, next) {
+  const requiereToken = !config.isTest && !rutaExenta(req.path) && !METODOS_SEGUROS.has(req.method);
+
+  // 'x-csrf-token' replica config.csrf.headerName (fijo en config/env.js).
+  if (
+    requiereToken &&
+    req.session &&
+    req.session.csrfToken !== undefined &&
+    req.headers['x-csrf-token'] !== req.session.csrfToken
+  ) {
+    const error = new Error('Token CSRF inválido o ausente');
+    error.status = 403;
+    error.code = 'EBADCSRFTOKEN';
+    return next(error);
+  }
+
+  return utilidadesCsrf.doubleCsrfProtection(req, res, next);
+}
+
 module.exports = {
   emitirTokenCsrf,
-  csrfProtection: utilidadesCsrf.doubleCsrfProtection,
+  csrfProtection,
 };
