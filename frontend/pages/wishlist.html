@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Lista de deseos: los libros que quieres comprar, separados de los que ya tienes en casa.">
+  <meta name="theme-color" content="#f6efe3">
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <title>Lista de deseos | Librería Magna</title>
+  <script src="/js/tema-inicial.js"></script>
+  <link rel="preload" href="/assets/fonts/cormorant-garamond-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/dark-theme.css">
+</head>
+<body class="pagina pagina--app pagina--deseos">
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <header id="navbar" class="cabecera"></header>
+
+  <main id="contenido" class="contenedor pagina__contenido" tabindex="-1">
+    <header class="pagina__cabecera pagina__cabecera--fila">
+      <div>
+        <p class="sobrelinea">Antes de comprar</p>
+        <h1>Lista de deseos</h1>
+        <p class="pagina__intro">Los libros que quieres comprar, aparte de los que ya tienes en casa sin leer.</p>
+      </div>
+      <div class="pagina__acciones">
+        <a class="boton boton--fantasma" href="items.html">Ver catálogo</a>
+      </div>
+    </header>
+
+    <div id="wishlist-error" class="alerta alerta--error" role="alert" hidden></div>
+
+    <section class="panel" aria-labelledby="wishlist-form-titulo">
+      <h2 id="wishlist-form-titulo" class="panel__titulo">Agregar un deseo</h2>
+
+      <form id="wishlist-form" class="formulario" novalidate>
+        <input type="hidden" id="wishlist-id" name="id">
+        <div class="formulario__grid">
+          <div class="campo campo--ancho">
+            <label for="wishlist-titulo">Título <span class="campo__requerido" aria-hidden="true">*</span></label>
+            <input
+              class="campo__control"
+              type="text"
+              id="wishlist-titulo"
+              name="title"
+              maxlength="300"
+              autocomplete="off"
+              placeholder="Ej. El nombre del mundo es Bosque"
+              required
+              aria-describedby="wishlist-titulo-error">
+            <p class="campo__error" id="wishlist-titulo-error" aria-live="polite"></p>
+          </div>
+
+          <div class="campo">
+            <label for="wishlist-autor">Autor <span class="texto-tenue">(opcional)</span></label>
+            <input
+              class="campo__control"
+              type="text"
+              id="wishlist-autor"
+              name="author"
+              maxlength="255"
+              autocomplete="off"
+              placeholder="Ej. Ursula K. Le Guin">
+          </div>
+
+          <div class="campo">
+            <label for="wishlist-genero">Género <span class="texto-tenue">(opcional)</span></label>
+            <select class="campo__control" id="wishlist-genero" name="genre">
+              <option value="">Sin especificar</option>
+              <option value="General">General</option>
+              <option value="Ficción">Ficción</option>
+              <option value="No ficción">No ficción</option>
+              <option value="Fantasía">Fantasía</option>
+              <option value="Ciencia ficción">Ciencia ficción</option>
+              <option value="Romance">Romance</option>
+              <option value="Terror">Terror</option>
+              <option value="Misterio">Misterio</option>
+              <option value="Historia">Historia</option>
+              <option value="Filosofía">Filosofía</option>
+              <option value="Ensayo">Ensayo</option>
+              <option value="Biografía">Biografía</option>
+              <option value="Ciencia">Ciencia</option>
+              <option value="Tecnología">Tecnología</option>
+              <option value="Autoayuda">Autoayuda</option>
+              <option value="Poesía">Poesía</option>
+              <option value="Cómic">Cómic</option>
+              <option value="Otro">Otro</option>
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="wishlist-prioridad">Prioridad</label>
+            <select class="campo__control" id="wishlist-prioridad" name="priority">
+              <option value="1">1 · Muy alta</option>
+              <option value="2">2 · Alta</option>
+              <option value="3" selected>3 · Normal</option>
+              <option value="4">4 · Baja</option>
+              <option value="5">5 · Algún día</option>
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="wishlist-precio">Precio estimado <span class="texto-tenue">(opcional)</span></label>
+            <input
+              class="campo__control"
+              type="number"
+              id="wishlist-precio"
+              name="price"
+              inputmode="decimal"
+              min="0"
+              max="99999999.99"
+              step="0.01"
+              placeholder="Ej. 18990">
+          </div>
+
+          <div class="campo campo--ancho">
+            <label for="wishlist-notas">Notas <span class="texto-tenue">(opcional)</span></label>
+            <textarea
+              class="campo__control campo__control--area"
+              id="wishlist-notas"
+              name="notes"
+              rows="3"
+              maxlength="2000"
+              placeholder="Edición, librería, por qué lo quieres…"></textarea>
+          </div>
+        </div>
+
+        <div class="formulario__acciones">
+          <button class="boton boton--primario" type="submit" id="wishlist-guardar">Agregar a la lista</button>
+          <button class="boton boton--fantasma" type="button" id="wishlist-cancelar" hidden>Cancelar edición</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="seccion" aria-labelledby="wishlist-lista-titulo">
+      <header class="seccion__encabezado">
+        <div>
+          <p class="sobrelinea">Lo que viene</p>
+          <h2 id="wishlist-lista-titulo">Tus próximas compras</h2>
+        </div>
+        <div class="filtros" role="group" aria-label="Filtrar la lista de deseos">
+          <button class="filtro filtro--activo" type="button" data-bought="false" aria-pressed="true">Pendientes</button>
+          <button class="filtro" type="button" data-bought="true" aria-pressed="false">Comprados</button>
+          <button class="filtro" type="button" data-bought="" aria-pressed="false">Todos</button>
+        </div>
+      </header>
+
+      <p id="wishlist-contador" class="texto-suave" role="status" aria-live="polite">Cargando la lista de deseos…</p>
+
+      <div id="wishlist-lista" class="rejilla deseos" aria-busy="true" aria-label="Ítems de la lista de deseos"></div>
+
+      <nav id="wishlist-paginacion" class="paginacion" aria-label="Paginación de la lista de deseos" hidden>
+        <button class="boton boton--fantasma boton--chico" type="button" id="wishlist-anterior" aria-label="Página anterior">← Anterior</button>
+        <span class="paginacion__indicador" id="wishlist-indicador">Página 1 de 1</span>
+        <button class="boton boton--fantasma boton--chico" type="button" id="wishlist-siguiente" aria-label="Página siguiente">Siguiente →</button>
+      </nav>
+    </section>
+  </main>
+
+  <footer id="footer" class="pie"></footer>
+  <script src="/js/api.js" defer></script>
+  <script src="/js/ui.js" defer></script>
+  <script src="/js/main.js" defer></script>
+  <script src="/js/wishlist.js" defer></script>
+</body>
+</html>

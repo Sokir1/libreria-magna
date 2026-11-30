@@ -7,5 +7,6 @@ module.exports = {
   ...require('./auth'),
   ...require('./books'),
   ...require('./loans'),
+  ...require('./wishlist'),
   ...require('./users'),
 };

@@ -3028,3 +3028,114 @@ code {
     display: none;
   }
 }
+
+/* ---------- Lista de deseos ---------- */
+.deseos {
+  gap: var(--espacio-3);
+}
+
+.deseo {
+  display: grid;
+  gap: var(--espacio-2);
+  padding: var(--espacio-3) var(--espacio-4);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-2);
+  background: var(--color-superficie);
+  box-shadow: var(--sombra-1);
+}
+
+.deseo--comprado {
+  border-style: dashed;
+  opacity: 0.82;
+}
+
+.deseo__cabecera {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--espacio-2);
+}
+
+.deseo__prioridad {
+  flex: none;
+  margin-top: 0.2rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--color-borde-fuerte);
+  border-radius: var(--radio-pastilla);
+  color: var(--color-texto-suave);
+  font-family: var(--fuente-ui);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+.deseo__prioridad--1 {
+  border-color: transparent;
+  background: var(--badge-abandonado-fondo);
+  color: var(--badge-abandonado-texto);
+}
+
+.deseo__prioridad--2 {
+  border-color: transparent;
+  background: var(--badge-leyendo-fondo);
+  color: var(--badge-leyendo-texto);
+}
+
+.deseo__prioridad--3 {
+  border-color: transparent;
+  background: var(--badge-por-leer-fondo);
+  color: var(--badge-por-leer-texto);
+}
+
+.deseo__prioridad--4 {
+  background: var(--color-superficie-2);
+}
+
+.deseo__titulo {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.deseo__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-1) var(--espacio-3);
+  margin: 0;
+  color: var(--color-texto-suave);
+  font-size: 0.92rem;
+}
+
+.deseo__precio {
+  font-family: var(--fuente-ui);
+  font-size: 0.86rem;
+}
+
+.deseo__notas {
+  margin: 0;
+  color: var(--color-texto-suave);
+  font-style: italic;
+}
+
+.deseo__estado {
+  margin: 0;
+  color: var(--color-texto-tenue);
+  font-family: var(--fuente-ui);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.deseo__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-2);
+}
+
+.deseo__eliminar:hover {
+  border-color: var(--color-peligro);
+  color: var(--color-peligro);
+}
+
+@media (min-width: 720px) {
+  .deseo__acciones {
+    justify-content: flex-end;
+  }
+}

@@ -101,3 +101,7 @@ real. Quedan fuera:
 - Pruebas de carga o rendimiento.
 - PostgreSQL real, Docker y despliegue; eso lo cubren la suite de integración y
   el CI descritos en [PRUEBAS.md](PRUEBAS.md).
+- La lista de deseos (`/wishlist.html`) todavía no tiene recorrido E2E: la VPS de
+  implementación no dispone de Microsoft Edge. El CRUD, la propiedad por usuario
+  y las validaciones quedan cubiertos por `test/integration/wishlist.test.js`;
+  el recorrido visual puede agregarse en la PC, donde la suite E2E sí corre.

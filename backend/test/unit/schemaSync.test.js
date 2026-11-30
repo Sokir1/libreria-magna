@@ -21,9 +21,11 @@ const assert = require('node:assert/strict');
 const RAIZ = path.join(__dirname, '..', '..', '..');
 const RUTA_ESQUEMA = path.join(RAIZ, 'backend', 'database', 'database.sql');
 const RUTA_INITDB = path.join(RAIZ, 'docker', 'initdb', '01-schema.sql');
+const RUTA_MIGRACION_WISHLIST = path.join(RAIZ, 'backend', 'database', 'migrations', '003_wishlist.sql');
 
 const esquema = fs.readFileSync(RUTA_ESQUEMA, 'utf8');
 const initdb = fs.readFileSync(RUTA_INITDB, 'utf8');
+const migracionWishlist = fs.readFileSync(RUTA_MIGRACION_WISHLIST, 'utf8');
 
 // Los comentarios se eliminan una sola vez: un comentario con un paréntesis
 // desbalanceado no debe alterar el recuento de paréntesis del DDL.
@@ -252,6 +254,22 @@ const CONTRATO_V3 = {
     'expire timestamp(6) not null',
     'constraint session_pkey primary key(sid)',
   ],
+  wishlist_items: [
+    'id serial primary key',
+    'user_id integer not null references users(id) on delete cascade',
+    'title varchar(300) not null',
+    "author varchar(255) not null default ''",
+    'genre varchar(100)',
+    'priority integer not null default 3',
+    'price numeric(10,2)',
+    "notes text not null default ''",
+    'book_id integer references books(id) on delete set null',
+    'created_at timestamp not null default current_timestamp',
+    'bought_at timestamp',
+    'constraint wishlist_items_priority_check check(priority between 1 and 5)',
+    'constraint wishlist_items_price_check check(price is null or price >= 0)',
+    'constraint wishlist_items_title_length_check check(char_length(title) between 1 and 300 and char_length(btrim(title)) > 0)',
+  ],
 };
 
 /** Contrato de los préstamos: tabla e índices que usa loanService. */
@@ -285,12 +303,16 @@ const INDICES_REQUERIDOS = {
   idx_audit_logs_action_created: 'audit_logs',
   idx_audit_logs_target: 'audit_logs',
   idx_session_expire: 'session',
+  idx_wishlist_user_priority: 'wishlist_items',
+  idx_wishlist_user_bought: 'wishlist_items',
 };
 
 const tablasEsquema = extraerTablas(esquemaSinComentarios);
 const tablasInitdb = extraerTablas(initdbSinComentarios);
 const indicesEsquema = extraerIndices(esquemaSinComentarios);
 const indicesInitdb = extraerIndices(initdbSinComentarios);
+const tablasMigracionWishlist = extraerTablas(quitarComentarios(migracionWishlist));
+const indicesMigracionWishlist = extraerIndices(quitarComentarios(migracionWishlist));
 
 test('initdb y database.sql declaran las mismas tablas', () => {
   const tablasDeBase = [...tablasEsquema.keys()].sort();
@@ -320,6 +342,24 @@ test('ambos esquemas declaran los mismos índices', () => {
     comoObjeto(indicesInitdb),
     comoObjeto(indicesEsquema),
     'Los índices de docker/initdb/01-schema.sql no coinciden con database.sql'
+  );
+});
+
+test('la migración 003 crea la misma tabla e índices de wishlist', () => {
+  assert.deepEqual(
+    comoObjeto(tablasMigracionWishlist),
+    { wishlist_items: tablasEsquema.get('wishlist_items') },
+    'migrations/003_wishlist.sql debe declarar wishlist_items igual que database.sql'
+  );
+
+  const indicesWishlist = new Map(
+    [...indicesEsquema].filter(([nombre]) => nombre.startsWith('idx_wishlist_'))
+  );
+
+  assert.deepEqual(
+    comoObjeto(indicesMigracionWishlist),
+    comoObjeto(indicesWishlist),
+    'migrations/003_wishlist.sql debe declarar los mismos índices de wishlist que database.sql'
   );
 });
 
