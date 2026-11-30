@@ -243,6 +243,8 @@ paths:
                   name: Ana Lectora
                   email: ana.lectora@example.com
                   role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
         "400":
           $ref: "#/components/responses/Validacion"
         "403":
@@ -301,6 +303,8 @@ paths:
                   name: Ana Lectora
                   email: ana.lectora@example.com
                   role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
         "400":
           $ref: "#/components/responses/Validacion"
         "401":
@@ -376,6 +380,8 @@ paths:
                   name: Ana Lectora
                   email: ana.lectora@example.com
                   role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
         "401":
           $ref: "#/components/responses/NoAutorizado"
         "429":
@@ -438,6 +444,71 @@ paths:
           $ref: "#/components/responses/CsrfInvalido"
         "404":
           $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/password:
+    put:
+      tags:
+        - Autenticación
+      operationId: updatePassword
+      summary: Cambiar la contraseña propia
+      description: |
+        Exige `currentPassword` y aplica a `newPassword` la misma política que
+        el registro: entre 8 y 72 caracteres, con al menos una letra y un
+        número. Si llega `confirmPassword`, debe coincidir. Después del cambio
+        la sesión se regenera —igual que en el login— y el id de sesión
+        anterior deja de ser válido. El cuerpo nunca elige a qué cuenta se le
+        cambia la contraseña: siempre es la de la sesión.
+
+        Una contraseña actual incorrecta responde 400. Requiere sesión y token
+        CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordActualizar"
+            example:
+              currentPassword: lectura2026
+              newPassword: lecturaNueva2026
+              confirmPassword: lecturaNueva2026
+      responses:
+        "200":
+          description: Contraseña actualizada; la sesión se regenera con el nuevo id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - user
+                properties:
+                  message:
+                    type: string
+                    const: Contraseña actualizada
+                  user:
+                    $ref: "#/components/schemas/UsuarioSesion"
+              example:
+                message: Contraseña actualizada
+                user:
+                  id: 2
+                  name: Ana Lectora
+                  email: ana.lectora@example.com
+                  role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
         "429":
           $ref: "#/components/responses/DemasiadasPeticiones"
         "500":
@@ -1787,12 +1858,16 @@ components:
           example: "2026-01-20T18:30:00.000Z"
     UsuarioSesion:
       type: object
-      description: Usuario tal como se guarda en la sesión y se devuelve al autenticarse.
+      description: |
+        Usuario tal como se guarda en la sesión y se devuelve al autenticarse.
+        Incluye `created_at` para que el perfil pueda mostrar «Miembro desde».
       required:
         - id
         - name
         - email
         - role
+        - avatar_url
+        - created_at
       properties:
         id:
           type: integer
@@ -1810,6 +1885,16 @@ components:
           example: ana.lectora@example.com
         role:
           $ref: "#/components/schemas/Rol"
+        avatar_url:
+          type: string
+          maxLength: 500
+          description: URL http(s) del avatar o cadena vacía.
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          description: Fecha de alta de la cuenta.
+          example: "2026-01-10T09:30:00.000Z"
     Usuario:
       type: object
       description: Cuenta completa que devuelven el perfil y el listado de administración.
@@ -1956,6 +2041,32 @@ components:
           type: string
           minLength: 1
           example: lectura2026
+    PasswordActualizar:
+      type: object
+      description: |
+        Cambio de la contraseña propia. `newPassword` reutiliza la misma
+        política que el registro.
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          description: Contraseña actual de la cuenta.
+          example: lectura2026
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 72
+          pattern: "^(?=.*[A-Za-z])(?=.*[0-9]).+$"
+          description: Entre 8 y 72 caracteres, con al menos una letra y un número.
+          example: lecturaNueva2026
+        confirmPassword:
+          type: string
+          maxLength: 72
+          description: Opcional; si se envía debe coincidir con `newPassword`.
+          example: lecturaNueva2026
     PerfilActualizar:
       type: object
       minProperties: 1

@@ -1,6 +1,7 @@
 // ============================================================
 // schemas/auth.js
-// Esquemas de registro, login y actualización de perfil.
+// Esquemas de registro, login, cambio de contraseña y actualización
+// de perfil.
 // ============================================================
 const { z } = require('zod');
 const { esUrlHttp } = require('./comunes');
@@ -66,6 +67,32 @@ const login = z.object({
     .min(1, 'La contraseña es obligatoria'),
 });
 
+// Cambio de contraseña: la nueva reutiliza EXACTAMENTE el mismo esquema
+// que el registro (passwordRegistro), para que la política no derive.
+const passwordActualizar = z
+  .object({
+    currentPassword: z
+      .string({
+        required_error: 'La contraseña actual es obligatoria',
+        invalid_type_error: 'La contraseña actual debe ser texto',
+      })
+      .min(1, 'La contraseña actual es obligatoria'),
+    newPassword: passwordRegistro,
+    confirmPassword: z
+      .string({ invalid_type_error: 'La confirmación de contraseña debe ser texto' })
+      .max(72, 'La confirmación de contraseña no puede superar los 72 caracteres')
+      .optional(),
+  })
+  .superRefine((datos, contexto) => {
+    if (datos.confirmPassword !== undefined && datos.confirmPassword !== datos.newPassword) {
+      contexto.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['confirmPassword'],
+        message: 'Las contraseñas no coinciden',
+      });
+    }
+  });
+
 const perfilActualizar = z
   .object({
     name: nombre,
@@ -81,4 +108,4 @@ const perfilActualizar = z
     path: [],
   });
 
-module.exports = { registro, login, perfilActualizar };
+module.exports = { registro, login, passwordActualizar, perfilActualizar };

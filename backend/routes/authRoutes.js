@@ -8,7 +8,7 @@ const authController = require('../controllers/authController');
 const { asyncHandler } = require('../controllers/helpers');
 const { requireAuth } = require('../middleware/auth');
 const { validateBody } = require('../middleware/validate');
-const { registro, login, perfilActualizar } = require('../schemas');
+const { registro, login, passwordActualizar, perfilActualizar } = require('../schemas');
 
 const router = express.Router();
 
@@ -24,6 +24,14 @@ router.put(
   requireAuth,
   validateBody(perfilActualizar),
   asyncHandler(authController.updateProfile)
+);
+
+// Cambio de contraseña de la propia cuenta
+router.put(
+  '/password',
+  requireAuth,
+  validateBody(passwordActualizar),
+  asyncHandler(authController.updatePassword)
 );
 
 // ---------- Google OAuth 2.0 ----------
