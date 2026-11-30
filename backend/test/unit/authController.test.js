@@ -14,6 +14,8 @@ const bcrypt = require('bcrypt');
 const { crearFakePool } = require('../helpers/fakePool');
 const db = require('../../config/db');
 const authController = require('../../controllers/authController');
+const { validateBody } = require('../../middleware/validate');
+const { passwordActualizar } = require('../../schemas');
 const { ACCIONES } = require('../../services/auditService');
 
 let pool;
@@ -126,7 +128,16 @@ test('regenerateSession rechaza si el almacén de sesiones falla', async () => {
 // ------------------------------------------------------------
 test('login regenera la sesión antes de guardar el usuario y audita AUTH_LOGIN', async () => {
   const hash = await crearHash('ClaveSegura1');
-  const usuario = { id: 5, name: 'Ana', email: 'ana@example.com', role: 'user', password: hash };
+  const creadoEl = '2026-01-01T00:00:00.000Z';
+  const usuario = {
+    id: 5,
+    name: 'Ana',
+    email: 'ana@example.com',
+    role: 'user',
+    avatar_url: '',
+    created_at: creadoEl,
+    password: hash,
+  };
   pool.setNextResult([usuario]);
 
   const req = crearReq({
@@ -145,6 +156,8 @@ test('login regenera la sesión antes de guardar el usuario y audita AUTH_LOGIN'
     name: 'Ana',
     email: 'ana@example.com',
     role: 'user',
+    avatar_url: '',
+    created_at: creadoEl,
   });
   assert.equal(res.statusCode, null);
   assert.deepEqual(res.cuerpo.user, req.session.user);
@@ -212,7 +225,9 @@ test('login fallido con usuario existente no expone el motivo y lo usa como obje
 // ------------------------------------------------------------
 test('register regenera la sesión y audita AUTH_REGISTER', async () => {
   pool.setNextResult([]);
-  pool.setNextResult([{ id: 11, name: 'Carla', email: 'carla@example.com', role: 'user', created_at: 'x' }]);
+  pool.setNextResult([
+    { id: 11, name: 'Carla', email: 'carla@example.com', role: 'user', avatar_url: '', created_at: 'x' },
+  ]);
 
   const req = crearReq({
     body: { name: 'Carla', email: 'CARLA@EXAMPLE.COM', password: 'ClaveSegura1' },
@@ -237,8 +252,16 @@ test('register regenera la sesión y audita AUTH_REGISTER', async () => {
 // Callback de Google
 // ------------------------------------------------------------
 test('googleCallback regenera la sesión, guarda el usuario y audita AUTH_LOGIN', async () => {
+  const creadoEl = '2026-02-02T00:00:00.000Z';
   const req = crearReq({
-    usuario: { id: 3, name: 'Dani', email: 'dani@example.com', role: 'user' },
+    usuario: {
+      id: 3,
+      name: 'Dani',
+      email: 'dani@example.com',
+      role: 'user',
+      avatar_url: 'https://example.com/dani.png',
+      created_at: creadoEl,
+    },
     session: { carrito: 'temporal', passport: { user: 3 } },
   });
   const res = crearRes();
@@ -253,12 +276,148 @@ test('googleCallback regenera la sesión, guarda el usuario y audita AUTH_LOGIN'
     name: 'Dani',
     email: 'dani@example.com',
     role: 'user',
+    avatar_url: 'https://example.com/dani.png',
+    created_at: creadoEl,
   });
   assert.equal(res.redireccion, '/dashboard.html');
 
   const auditoria = ultimaAuditoria();
   assert.deepEqual(auditoria.params.slice(0, 4), [3, ACCIONES.AUTH_LOGIN, 'user', 3]);
   assert.deepEqual(auditoria.params[4], { email: 'dani@example.com', metodo: 'google' });
+});
+
+// ------------------------------------------------------------
+// Cambio de contraseña
+// ------------------------------------------------------------
+const USUARIA_CAMBIO = {
+  id: 9,
+  name: 'Eva',
+  email: 'eva@example.com',
+  role: 'user',
+  avatar_url: '',
+  created_at: '2026-03-03T00:00:00.000Z',
+};
+
+function crearReqCambio({ body, session }) {
+  return crearReq({
+    body,
+    session: session ?? { user: { id: 9, role: 'user' }, carrito: 'temporal' },
+  });
+}
+
+test('updatePassword valida la actual, regenera la sesión y audita el cambio', async () => {
+  const hash = await crearHash('ClaveActual1');
+  pool.setNextResult([{ password: hash }]);
+  pool.setNextResult([USUARIA_CAMBIO]);
+
+  const req = crearReqCambio({
+    body: {
+      currentPassword: 'ClaveActual1',
+      newPassword: 'ClaveNueva2',
+      confirmPassword: 'ClaveNueva2',
+    },
+  });
+  const res = crearRes();
+
+  await authController.updatePassword(req, res);
+
+  assert.equal(res.statusCode, null);
+  assert.equal(res.cuerpo.message, 'Contraseña actualizada');
+  assert.equal(res.cuerpo.user.password, undefined, 'nunca devuelve el hash');
+  assert.equal(req.regeneraciones(), 1);
+  assert.equal(req.session.id, 'sesion-1', 'la sesión se regenera antes de guardar el usuario');
+  assert.equal(req.session.carrito, 'temporal');
+  assert.deepEqual(req.session.user, USUARIA_CAMBIO);
+  assert.deepEqual(res.cuerpo.user, USUARIA_CAMBIO);
+
+  const consultaHash = pool.llamadas.find((llamada) => llamada.sql.includes('SELECT password FROM users'));
+  assert.deepEqual(consultaHash.params, [9]);
+
+  const actualizacion = pool.llamadas.find((llamada) => llamada.sql.includes('UPDATE users SET password'));
+  assert.match(actualizacion.sql, /RETURNING id, name, email, role, avatar_url, created_at/);
+  assert.equal(actualizacion.params[1], 9);
+  assert.notEqual(actualizacion.params[0], 'ClaveNueva2', 'guarda un hash, no la contraseña');
+  assert.match(actualizacion.params[0], /^\$2[aby]\$/, 'el hash debe ser bcrypt');
+
+  const auditoria = ultimaAuditoria();
+  assert.ok(auditoria);
+  assert.deepEqual(auditoria.params.slice(0, 4), [9, ACCIONES.AUTH_PASSWORD_CHANGED, 'user', 9]);
+});
+
+test('updatePassword con la contraseña actual incorrecta responde 400 sin tocarla', async () => {
+  const hash = await crearHash('ClaveActual1');
+  pool.setNextResult([{ password: hash }]);
+
+  const req = crearReqCambio({
+    body: { currentPassword: 'NoEsLaCorrecta1', newPassword: 'ClaveNueva2' },
+  });
+  const res = crearRes();
+
+  await authController.updatePassword(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.cuerpo.error, 'La contraseña actual no es correcta');
+  assert.equal(req.regeneraciones(), 0);
+  assert.equal(req.session.user.email, undefined, 'la sesión sigue intacta');
+  assert.equal(
+    pool.llamadas.filter((llamada) => llamada.sql.includes('UPDATE users SET password')).length,
+    0,
+    'no debe actualizar la contraseña'
+  );
+
+  const auditoria = ultimaAuditoria();
+  assert.deepEqual(auditoria.params.slice(0, 4), [9, ACCIONES.AUTH_PASSWORD_CHANGE_FAILED, 'user', 9]);
+});
+
+test('updatePassword cambia solo la contraseña del usuario de la sesión', async () => {
+  const hash = await crearHash('ClaveActual1');
+  pool.setNextResult([{ password: hash }]);
+  pool.setNextResult([USUARIA_CAMBIO]);
+
+  const req = crearReqCambio({
+    body: {
+      currentPassword: 'ClaveActual1',
+      newPassword: 'ClaveNueva2',
+      // Intento de asignación masiva: el esquema los descarta, pero aunque
+      // llegaran al controlador el id de la sesión manda.
+      id: 999,
+      userId: 999,
+    },
+  });
+  const res = crearRes();
+
+  await authController.updatePassword(req, res);
+
+  assert.equal(res.statusCode, null);
+  const consultaHash = pool.llamadas.find((llamada) => llamada.sql.includes('SELECT password FROM users'));
+  assert.deepEqual(consultaHash.params, [9]);
+  const actualizacion = pool.llamadas.find((llamada) => llamada.sql.includes('UPDATE users SET password'));
+  assert.equal(actualizacion.params[1], 9, 'solo puede actualizar su propia cuenta');
+});
+
+test('la validación del cambio de contraseña rechaza una nueva inválida con 400', () => {
+  const req = {
+    body: { currentPassword: 'ClaveActual1', newPassword: 'corta' },
+    id: 'req-password',
+  };
+  const res = crearRes();
+  let siguiente = false;
+
+  validateBody(passwordActualizar)(req, res, () => {
+    siguiente = true;
+  });
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.cuerpo.error, 'Datos inválidos');
+  assert.ok(
+    res.cuerpo.detalles.some(
+      (detalle) =>
+        detalle.campo === 'newPassword' &&
+        detalle.mensaje === 'La contraseña debe tener al menos 8 caracteres'
+    ),
+    `detalles: ${JSON.stringify(res.cuerpo.detalles)}`
+  );
+  assert.equal(siguiente, false, 'no debe llegar al controlador');
 });
 
 // ------------------------------------------------------------

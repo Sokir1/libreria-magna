@@ -205,3 +205,64 @@ test('perfil actualiza nombre y avatar del usuario autenticado', { skip }, async
   assert.equal(rows[0].name, 'Ana Actualizada');
   assert.equal(rows[0].avatar_url, 'https://example.com/avatar.png');
 });
+
+test('el perfil devuelve created_at para «Miembro desde»', { skip }, async () => {
+  const email = emailUnico('miembro-desde');
+  const usuario = await crearUsuario({ email });
+  const cliente = crearCliente(app);
+  assert.equal((await cliente.iniciarSesion(email, passwordPorDefecto)).status, 200);
+
+  const me = await cliente.get('/api/auth/me');
+  assert.equal(me.status, 200);
+  assert.ok(me.body.user.created_at, '/auth/me debe incluir created_at');
+  assert.equal(new Date(me.body.user.created_at).getTime(), new Date(usuario.created_at).getTime());
+});
+
+test(
+  'cambio de contraseña: exige la actual, valida la nueva y no afecta a otras cuentas',
+  { skip },
+  async () => {
+    const emailA = emailUnico('clave-a');
+    const emailB = emailUnico('clave-b');
+    await crearUsuario({ email: emailA });
+    await crearUsuario({ email: emailB });
+
+    const clienteA = crearCliente(app);
+    assert.equal((await clienteA.iniciarSesion(emailA, passwordPorDefecto)).status, 200);
+
+    const incorrecta = await clienteA.put('/api/auth/password', {
+      currentPassword: 'NoEsLaActual1',
+      newPassword: 'ClaveNueva123',
+    });
+    assert.equal(incorrecta.status, 400);
+    assert.equal(incorrecta.body.error, 'La contraseña actual no es correcta');
+
+    const invalida = await clienteA.put('/api/auth/password', {
+      currentPassword: passwordPorDefecto,
+      newPassword: 'corta',
+    });
+    assert.equal(invalida.status, 400);
+    assert.equal(invalida.body.error, 'Datos inválidos');
+    assert.ok(invalida.body.detalles.some((detalle) => detalle.campo === 'newPassword'));
+
+    const cambio = await clienteA.put('/api/auth/password', {
+      currentPassword: passwordPorDefecto,
+      newPassword: 'ClaveNueva123',
+      confirmPassword: 'ClaveNueva123',
+    });
+    assert.equal(cambio.status, 200);
+    assert.equal(cambio.body.message, 'Contraseña actualizada');
+    assert.equal(cambio.body.user.password, undefined, 'nunca devuelve el hash');
+
+    // La sesión se regeneró, pero el agente conserva la cookie nueva.
+    const me = await clienteA.get('/api/auth/me');
+    assert.equal(me.status, 200);
+    assert.equal(me.body.user.email, emailA);
+
+    assert.equal((await crearCliente(app).iniciarSesion(emailA, passwordPorDefecto)).status, 401);
+    assert.equal((await crearCliente(app).iniciarSesion(emailA, 'ClaveNueva123')).status, 200);
+
+    // La contraseña de otra cuenta no cambió.
+    assert.equal((await crearCliente(app).iniciarSesion(emailB, passwordPorDefecto)).status, 200);
+  }
+);
