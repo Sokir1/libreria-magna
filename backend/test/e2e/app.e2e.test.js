@@ -121,11 +121,25 @@ async function crearEsquema() {
       rating INTEGER NOT NULL DEFAULT 0,
       notes TEXT NOT NULL DEFAULT '',
       cover_url VARCHAR(500) NOT NULL DEFAULT '',
+      pages_total INTEGER,
+      pages_read INTEGER NOT NULL DEFAULT 0,
+      started_at DATE,
+      finished_at DATE,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT books_status_check
         CHECK (status IN ('por_leer', 'leyendo', 'leido', 'abandonado')),
-      CONSTRAINT books_rating_check CHECK (rating BETWEEN 0 AND 5)
+      CONSTRAINT books_rating_check CHECK (rating BETWEEN 0 AND 5),
+      CONSTRAINT books_pages_total_check
+        CHECK (pages_total IS NULL OR pages_total > 0),
+      CONSTRAINT books_pages_read_check CHECK (pages_read >= 0),
+      CONSTRAINT books_pages_progress_check
+        CHECK (pages_total IS NULL OR pages_read <= pages_total),
+      CONSTRAINT books_reading_dates_check
+        CHECK (
+          finished_at IS NULL
+          OR (started_at IS NOT NULL AND finished_at >= started_at)
+        )
     );
   `);
 }
@@ -161,14 +175,40 @@ async function crearLibroE2E({
   rating = 0,
   notes = '',
   coverUrl = '',
+  pagesTotal = null,
+  pagesRead = 0,
+  startedAt = null,
+  finishedAt = null,
 }) {
   const { rows } = await poolMemoria.query(
-    `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    `INSERT INTO books (
+       title, author, genre, status, rating, notes, cover_url,
+       pages_total, pages_read, started_at, finished_at, user_id
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING *`,
-    [title, author, genre, status, rating, notes, coverUrl, userId]
+    [
+      title,
+      author,
+      genre,
+      status,
+      rating,
+      notes,
+      coverUrl,
+      pagesTotal,
+      pagesRead,
+      startedAt,
+      finishedAt,
+      userId,
+    ]
   );
   return rows[0];
+}
+
+function fechaComoISO(valor) {
+  // pg-mem entrega DATE como medianoche UTC; la API ya normaliza el día.
+  if (valor instanceof Date) return valor.toISOString().slice(0, 10);
+  return String(valor ?? '').slice(0, 10);
 }
 
 function vigilarPagina(page) {
@@ -747,5 +787,120 @@ test(
     assert.equal(eliminado.length, 0);
 
     assertSinErroresDePagina(diagnostico, 'panel de usuarios');
+  }
+);
+
+test(
+  '6. el progreso de lectura guarda páginas y fechas, valida y muestra el porcentaje',
+  { timeout: 120000 },
+  async (t) => {
+    const usuario = await crearUsuarioE2E({ email: 'progreso.e2e@example.com' });
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    await page.goto(`${baseUrl}/create-item.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#book-form');
+
+    // Validación del frontend: páginas leídas > totales no llega a la API.
+    await page.fill('#title', 'El nombre de la rosa');
+    await page.fill('#author', 'Umberto Eco');
+    await page.selectOption('#status', 'leyendo');
+    await page.fill('#pages_total', '400');
+    await page.fill('#pages_read', '500');
+    await page.click('#btn-guardar');
+    await page.waitForSelector('#pages_read[aria-invalid="true"]', { timeout: 10000 });
+    assert.match(
+      await page.locator('#pages_read-error').innerText(),
+      /no pueden superar las páginas totales/i
+    );
+    assert.match(page.url(), /create-item\.html/);
+
+    // El resumen vivo usa la misma fórmula entera que el backend.
+    await page.fill('#pages_read', '100');
+    await page.fill('#started_at', '2026-01-10');
+    await page.waitForFunction(
+      () => {
+        const resumen = document.getElementById('progreso-resumen');
+        return resumen !== null && !resumen.hidden && /25 %/.test(resumen.textContent);
+      },
+      undefined,
+      { timeout: 10000 }
+    );
+
+    await page.click('#btn-guardar');
+    await page.waitForURL('**/items.html', { timeout: 20000 });
+    await esperarLibros(page, 1);
+
+    const tarjeta = page.locator('article.libro', { hasText: 'El nombre de la rosa' });
+    assert.match(await tarjeta.locator('.libro__progreso-texto').innerText(), /25 % · 100 de 400 páginas/);
+
+    const { rows: creados } = await poolMemoria.query(
+      'SELECT id, pages_total, pages_read, started_at, finished_at, status FROM books WHERE title = $1',
+      ['El nombre de la rosa']
+    );
+    assert.equal(creados.length, 1);
+    const libroId = creados[0].id;
+    assert.equal(creados[0].pages_total, 400);
+    assert.equal(creados[0].pages_read, 100);
+    assert.equal(fechaComoISO(creados[0].started_at), '2026-01-10');
+    assert.equal(creados[0].finished_at, null);
+    assert.equal(creados[0].status, 'leyendo');
+
+    // La edición carga páginas y fechas ya guardadas.
+    await page.goto(`${baseUrl}/edit-item.html?id=${libroId}`, { waitUntil: 'load' });
+    await page.waitForSelector('#form-editar:not([hidden])', { timeout: 20000 });
+    assert.equal(await page.inputValue('#pages_total'), '400');
+    assert.equal(await page.inputValue('#pages_read'), '100');
+    assert.equal(await page.inputValue('#started_at'), '2026-01-10');
+    assert.equal(await page.inputValue('#finished_at'), '');
+    assert.match(await page.locator('#progreso-resumen').innerText(), /25 %/);
+
+    // Validación alineada de fechas: fin anterior al inicio.
+    await page.fill('#started_at', '2026-03-01');
+    await page.fill('#finished_at', '2026-02-01');
+    await page.click('#btn-guardar');
+    await page.waitForSelector('#finished_at[aria-invalid="true"]', { timeout: 10000 });
+    assert.match(await page.locator('#finished_at-error').innerText(), /no puede ser anterior/i);
+    assert.match(page.url(), /edit-item\.html/);
+
+    // Guardar el final: el estado permanece manual (documentado).
+    await page.fill('#started_at', '2026-01-10');
+    await page.fill('#pages_read', '400');
+    await page.fill('#finished_at', '2026-02-01');
+    await page.click('#btn-guardar');
+    await page.waitForURL('**/items.html', { timeout: 20000 });
+    await esperarLibros(page, 1);
+
+    const tarjetaFinal = page.locator('article.libro', { hasText: 'El nombre de la rosa' });
+    assert.match(
+      await tarjetaFinal.locator('.libro__progreso-texto').innerText(),
+      /100 % · 400 de 400 páginas/
+    );
+    assert.equal((await tarjetaFinal.locator('.insignia').textContent()).trim(), 'Leyendo');
+
+    const { rows: editados } = await poolMemoria.query(
+      'SELECT pages_read, started_at, finished_at, status FROM books WHERE id = $1',
+      [libroId]
+    );
+    assert.equal(editados[0].pages_read, 400);
+    assert.equal(fechaComoISO(editados[0].started_at), '2026-01-10');
+    assert.equal(fechaComoISO(editados[0].finished_at), '2026-02-01');
+    assert.equal(editados[0].status, 'leyendo');
+
+    // El contrato paginado expone el campo calculado sin cambiar el alias.
+    const api = await page.evaluate(async () => {
+      const respuesta = await fetch('/api/books', { headers: { Accept: 'application/json' } });
+      return { status: respuesta.status, cuerpo: await respuesta.json() };
+    });
+    assert.equal(api.status, 200);
+    assert.equal(api.cuerpo.data[0].progress_percent, 100);
+    assert.equal(api.cuerpo.books[0].progress_percent, 100);
+    assert.equal(api.cuerpo.data[0].started_at, '2026-01-10');
+    assert.equal(api.cuerpo.data[0].finished_at, '2026-02-01');
+
+    assertSinErroresDePagina(diagnostico, 'progreso de lectura');
   }
 );
