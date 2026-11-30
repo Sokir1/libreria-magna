@@ -66,11 +66,14 @@
             id="password"
             name="password"
             autocomplete="new-password"
-            placeholder="Mínimo 6 caracteres"
-            minlength="6"
+            placeholder="Mínimo 8 caracteres"
+            minlength="8"
+            maxlength="72"
             required
             aria-describedby="password-ayuda password-error">
-          <p class="campo__ayuda" id="password-ayuda">Mínimo 6 caracteres.</p>
+          <p class="campo__ayuda" id="password-ayuda">
+            Mínimo 8 caracteres, con al menos una letra y un número.
+          </p>
           <p class="campo__error" id="password-error" aria-live="polite"></p>
         </div>
 
@@ -83,7 +86,8 @@
             name="confirmPassword"
             autocomplete="new-password"
             placeholder="Repite tu contraseña"
-            minlength="6"
+            minlength="8"
+            maxlength="72"
             required
             aria-describedby="confirmPassword-error">
           <p class="campo__error" id="confirmPassword-error" aria-live="polite"></p>
