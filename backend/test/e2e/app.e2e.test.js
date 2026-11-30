@@ -60,6 +60,21 @@ dbMemoria.public.registerFunction({
   returns: DataType.text,
   implementation: (valor) => (valor instanceof Date ? valor.toISOString().slice(0, 10) : String(valor ?? '')),
 });
+// pg-mem tampoco trae char_length ni btrim. El esquema real los usa en
+// los CHECK de largo de wishlist y préstamos; los emulamos para que el
+// fixture del arnés mantenga la paridad con PostgreSQL.
+dbMemoria.public.registerFunction({
+  name: 'char_length',
+  args: [DataType.text],
+  returns: DataType.integer,
+  implementation: (valor) => String(valor ?? '').length,
+});
+dbMemoria.public.registerFunction({
+  name: 'btrim',
+  args: [DataType.text],
+  returns: DataType.text,
+  implementation: (valor) => String(valor ?? '').trim(),
+});
 const adaptadorPg = dbMemoria.adapters.createPg();
 const poolMemoria = new adaptadorPg.Pool();
 
@@ -256,12 +271,41 @@ async function crearEsquema() {
       loaned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       due_date DATE NOT NULL,
       returned_at TIMESTAMP,
-      notes TEXT NOT NULL DEFAULT ''
+      notes TEXT NOT NULL DEFAULT '',
+      CONSTRAINT loans_loaned_to_length_check
+        CHECK (
+          char_length(loaned_to) BETWEEN 1 AND 120
+          AND char_length(btrim(loaned_to)) > 0
+        )
+    );
+
+    CREATE TABLE wishlist_items (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title VARCHAR(300) NOT NULL,
+      author VARCHAR(255) NOT NULL DEFAULT '',
+      genre VARCHAR(100),
+      priority INTEGER NOT NULL DEFAULT 3,
+      price NUMERIC(10, 2),
+      notes TEXT NOT NULL DEFAULT '',
+      book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      bought_at TIMESTAMP,
+      CONSTRAINT wishlist_items_priority_check
+        CHECK (priority BETWEEN 1 AND 5),
+      CONSTRAINT wishlist_items_price_check
+        CHECK (price IS NULL OR price >= 0),
+      CONSTRAINT wishlist_items_title_length_check
+        CHECK (
+          char_length(title) BETWEEN 1 AND 300
+          AND char_length(btrim(title)) > 0
+        )
     );
   `);
 }
 
 async function limpiarBase() {
+  await poolMemoria.query('DELETE FROM wishlist_items');
   await poolMemoria.query('DELETE FROM loans');
   await poolMemoria.query('DELETE FROM books');
   await poolMemoria.query('DELETE FROM users');
@@ -327,6 +371,16 @@ function fechaComoISO(valor) {
   // pg-mem entrega DATE como medianoche UTC; la API ya normaliza el día.
   if (valor instanceof Date) return valor.toISOString().slice(0, 10);
   return String(valor ?? '').slice(0, 10);
+}
+
+/** Fecha AAAA-MM-DD en la zona local (la misma que usa el navegador). */
+function fechaLocalISO(desplazamientoDias = 0) {
+  const fecha = new Date();
+  fecha.setDate(fecha.getDate() + desplazamientoDias);
+  const anio = fecha.getFullYear();
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+  const dia = String(fecha.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
 }
 
 function vigilarPagina(page) {
@@ -1304,7 +1358,447 @@ test(
 );
 
 test(
-  '9. portada local: subir desde el alta, verla en la tarjeta y quitarla desde la edición',
+  '9. la lista de deseos crea, edita, marca comprado y elimina con accesibilidad',
+  { timeout: 120000 },
+  async (t) => {
+    const usuario = await crearUsuarioE2E({
+      email: 'deseos.e2e@example.com',
+      name: 'Lectora Deseos',
+    });
+    const titulo = 'La mano izquierda de la oscuridad';
+    const nota = 'Edición de bolsillo para la feria del libro.';
+
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    await page.goto(`${baseUrl}/wishlist.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#wishlist-form');
+
+    // ---------- Estructura accesible del panel ----------
+    assert.equal(await page.getAttribute('html', 'lang'), 'es');
+    assert.equal(await page.locator('h1').count(), 1);
+    assert.match(await page.locator('h1').innerText(), /Lista de deseos/i);
+    assert.equal(await page.locator('main#contenido').count(), 1);
+    assert.equal(await page.locator('footer#footer').count(), 1);
+    assert.equal(await page.locator('a.saltar[href="#contenido"]').count(), 1);
+
+    assert.equal(await page.locator('label[for="wishlist-titulo"]').count(), 1);
+    assert.notEqual(await page.locator('#wishlist-titulo').getAttribute('required'), null);
+    assert.equal(await page.getAttribute('#wishlist-titulo', 'aria-describedby'), 'wishlist-titulo-error');
+    assert.equal(await page.getAttribute('#wishlist-titulo-error', 'aria-live'), 'polite');
+    assert.equal(await page.getAttribute('#wishlist-error', 'role'), 'alert');
+
+    const filtros = page.locator('[role="group"][aria-label="Filtrar la lista de deseos"]');
+    assert.equal(await filtros.count(), 1);
+    assert.equal(await filtros.locator('button[data-bought]').count(), 3);
+    assert.equal(await page.getAttribute('[data-bought="false"]', 'aria-pressed'), 'true');
+    assert.equal(await page.getAttribute('#wishlist-contador', 'role'), 'status');
+    assert.equal(await page.getAttribute('#wishlist-contador', 'aria-live'), 'polite');
+    assert.equal(await page.getAttribute('#wishlist-lista', 'aria-label'), 'Ítems de la lista de deseos');
+
+    // La lista arranca vacía en el filtro de pendientes.
+    await page.waitForFunction(
+      () => document.getElementById('wishlist-contador')?.textContent === '0 ítems pendientes',
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.waitForFunction(
+      () => {
+        const lista = document.getElementById('wishlist-lista');
+        return lista !== null && !lista.hasAttribute('aria-busy');
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+    assert.match(await page.locator('#wishlist-lista').innerText(), /No tenés pendientes/);
+
+    // ---------- Validación accesible del título obligatorio ----------
+    await page.click('#wishlist-guardar');
+    await page.waitForSelector('#wishlist-titulo[aria-invalid="true"]', { timeout: 10000 });
+    assert.match(await page.locator('#wishlist-titulo-error').innerText(), /El título es obligatorio/);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'wishlist-titulo');
+
+    // ---------- Alta desde el formulario real ----------
+    await page.fill('#wishlist-titulo', titulo);
+    await page.fill('#wishlist-autor', 'Ursula K. Le Guin');
+    await page.selectOption('#wishlist-genero', 'Ciencia ficción');
+    await page.selectOption('#wishlist-prioridad', '1');
+    await page.fill('#wishlist-precio', '18990');
+    await page.fill('#wishlist-notas', nota);
+    await page.click('#wishlist-guardar');
+
+    await page
+      .locator('.toast__texto', { hasText: 'Ítem agregado a la lista de deseos' })
+      .waitFor({ timeout: 20000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('#wishlist-lista article.deseo').length === 1,
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.waitForFunction(
+      () => document.getElementById('wishlist-contador')?.textContent === '1 ítem pendientes',
+      undefined,
+      { timeout: 20000 }
+    );
+
+    let deseado = page.locator('#wishlist-lista article.deseo').first();
+    assert.equal((await deseado.locator('.deseo__titulo').innerText()).trim(), titulo);
+    assert.equal((await deseado.locator('.deseo__prioridad').innerText()).trim(), 'P1');
+    assert.match(await deseado.locator('.deseo__meta').innerText(), /Ursula K\. Le Guin/);
+    assert.match(await deseado.locator('.deseo__meta').innerText(), /Ciencia ficción/);
+    assert.match(await deseado.locator('.deseo__meta').innerText(), /18\.990/);
+    assert.match(await deseado.locator('.deseo__notas').innerText(), new RegExp(nota));
+    assert.equal((await deseado.locator('.deseo__estado').textContent()).trim(), 'Pendiente de compra');
+    assert.equal(await deseado.locator('[data-accion="editar"]').count(), 1);
+    assert.equal(await deseado.locator('[data-accion="comprar"]').count(), 1);
+    assert.equal(await deseado.locator('[data-accion="eliminar"]').count(), 1);
+    assert.equal(await page.inputValue('#wishlist-titulo'), '');
+    assert.equal((await page.locator('#wishlist-guardar').textContent()).trim(), 'Agregar a la lista');
+
+    const { rows: creados } = await poolMemoria.query('SELECT * FROM wishlist_items WHERE user_id = $1', [
+      usuario.id,
+    ]);
+    assert.equal(creados.length, 1);
+    const deseadoId = creados[0].id;
+    assert.equal(creados[0].title, titulo);
+    assert.equal(creados[0].author, 'Ursula K. Le Guin');
+    assert.equal(creados[0].genre, 'Ciencia ficción');
+    assert.equal(creados[0].priority, 1);
+    assert.equal(Number(creados[0].price), 18990);
+    assert.equal(creados[0].notes, nota);
+    assert.equal(creados[0].bought_at, null);
+
+    // ---------- Edición desde la tarjeta ----------
+    await deseado.locator('[data-accion="editar"]').click();
+    assert.equal(await page.inputValue('#wishlist-titulo'), titulo);
+    assert.equal(await page.inputValue('#wishlist-prioridad'), '1');
+    assert.equal((await page.locator('#wishlist-guardar').textContent()).trim(), 'Guardar cambios');
+    assert.equal(await page.locator('#wishlist-cancelar').isVisible(), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'wishlist-titulo');
+
+    const tituloEditado = 'La mano izquierda de la oscuridad (edición anotada)';
+    await page.fill('#wishlist-titulo', tituloEditado);
+    await page.selectOption('#wishlist-prioridad', '2');
+    await page.fill('#wishlist-precio', '21000');
+    await page.fill('#wishlist-notas', 'Comprar la edición anotada.');
+    await page.click('#wishlist-guardar');
+
+    await page.locator('.toast__texto', { hasText: 'Ítem actualizado' }).waitFor({ timeout: 20000 });
+    await page.waitForFunction(
+      (esperado) =>
+        document.querySelector('#wishlist-lista article.deseo .deseo__titulo')?.textContent.trim() ===
+        esperado,
+      tituloEditado,
+      { timeout: 20000 }
+    );
+    deseado = page.locator('#wishlist-lista article.deseo').first();
+    assert.equal((await deseado.locator('.deseo__prioridad').innerText()).trim(), 'P2');
+    assert.match(await deseado.locator('.deseo__meta').innerText(), /21\.000/);
+    assert.equal((await page.locator('#wishlist-guardar').textContent()).trim(), 'Agregar a la lista');
+    assert.equal(await page.locator('#wishlist-cancelar').isHidden(), true);
+
+    const { rows: editados } = await poolMemoria.query(
+      'SELECT title, priority, price, notes FROM wishlist_items WHERE id = $1',
+      [deseadoId]
+    );
+    assert.equal(editados[0].title, tituloEditado);
+    assert.equal(editados[0].priority, 2);
+    assert.equal(Number(editados[0].price), 21000);
+    assert.equal(editados[0].notes, 'Comprar la edición anotada.');
+
+    // ---------- Marcar comprado y verlo en el filtro de comprados ----------
+    await deseado.locator('[data-accion="comprar"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('#wishlist-lista article.deseo').length === 0,
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.waitForFunction(
+      () => document.getElementById('wishlist-contador')?.textContent === '0 ítems pendientes',
+      undefined,
+      { timeout: 20000 }
+    );
+
+    const { rows: comprados } = await poolMemoria.query(
+      'SELECT bought_at FROM wishlist_items WHERE id = $1',
+      [deseadoId]
+    );
+    assert.notEqual(comprados[0].bought_at, null);
+
+    await page.click('[data-bought="true"]');
+    assert.equal(await page.getAttribute('[data-bought="true"]', 'aria-pressed'), 'true');
+    assert.equal(await page.getAttribute('[data-bought="false"]', 'aria-pressed'), 'false');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#wishlist-lista article.deseo').length === 1,
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.waitForFunction(
+      () => document.getElementById('wishlist-contador')?.textContent === '1 ítem comprados',
+      undefined,
+      { timeout: 20000 }
+    );
+    const comprado = page.locator('#wishlist-lista article.deseo').first();
+    assert.match(await comprado.getAttribute('class'), /deseo--comprado/);
+    assert.match(await comprado.locator('.deseo__estado').textContent(), /^Comprado el /);
+    assert.equal(await comprado.locator('[data-accion="comprar"]').count(), 0);
+    assert.equal(await comprado.locator('[data-accion="reabrir"]').count(), 1);
+
+    // ---------- Eliminación con el diálogo de confirmación ----------
+    await comprado.locator('[data-accion="eliminar"]').click();
+    const dialogo = page.locator('dialog.confirmacion[open]');
+    await dialogo.waitFor({ timeout: 10000 });
+    assert.equal(await dialogo.getAttribute('aria-modal'), 'true');
+    assert.equal((await page.locator('#confirmacion-titulo').innerText()).trim(), 'Eliminar de la lista');
+    assert.match(await dialogo.innerText(), /La mano izquierda de la oscuridad/);
+    await dialogo.locator('[data-accion="aceptar"]').click();
+
+    await page.waitForFunction(
+      () => document.querySelectorAll('#wishlist-lista article.deseo').length === 0,
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.waitForFunction(
+      () => document.getElementById('wishlist-contador')?.textContent === '0 ítems comprados',
+      undefined,
+      { timeout: 20000 }
+    );
+    const { rows: eliminados } = await poolMemoria.query(
+      'SELECT COUNT(*)::int AS total FROM wishlist_items WHERE user_id = $1',
+      [usuario.id]
+    );
+    assert.equal(eliminados[0].total, 0);
+
+    assertSinErroresDePagina(diagnostico, 'lista de deseos');
+  }
+);
+
+test(
+  '10. los préstamos registran, pintan el estado en el catálogo, se devuelven y dejan historial',
+  { timeout: 120000 },
+  async (t) => {
+    const usuario = await crearUsuarioE2E({
+      email: 'prestamos.e2e@example.com',
+      name: 'Lectora Préstamos',
+    });
+    const libro = await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Cien años de soledad',
+      author: 'Gabriel García Márquez',
+      genre: 'Ficción',
+      status: 'leido',
+      rating: 5,
+    });
+    const fechaHoy = fechaLocalISO();
+    const fechaVencimiento = fechaLocalISO(30);
+    const fechaVencida = fechaLocalISO(-2);
+
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    await page.goto(`${baseUrl}/edit-item.html?id=${libro.id}`, { waitUntil: 'load' });
+    await page.waitForSelector('#form-editar:not([hidden])', { timeout: 20000 });
+
+    // ---------- Panel de préstamos accesible ----------
+    assert.equal((await page.locator('#prestamos-titulo').textContent()).trim(), 'Préstamos');
+    assert.equal(await page.getAttribute('#prestamos-libro', 'aria-labelledby'), 'prestamos-titulo');
+    assert.equal(await page.locator('label[for="loaned_to"]').count(), 1);
+    assert.match(await page.locator('label[for="loaned_to"]').textContent(), /¿A quién\?/);
+    assert.equal(await page.locator('label[for="loaned_at"]').count(), 1);
+    assert.equal(await page.locator('label[for="due_date"]').count(), 1);
+    assert.match(await page.locator('label[for="due_date"]').textContent(), /Vence/);
+    assert.notEqual(await page.locator('#loaned_to').getAttribute('required'), null);
+    assert.notEqual(await page.locator('#due_date').getAttribute('required'), null);
+    assert.equal(await page.getAttribute('#loaned_to', 'aria-describedby'), 'loaned_to-error');
+    assert.equal(await page.getAttribute('#loaned_to-error', 'aria-live'), 'polite');
+    assert.equal(await page.getAttribute('#due_date-error', 'aria-live'), 'polite');
+    assert.equal(await page.getAttribute('#prestamos-error', 'role'), 'alert');
+    assert.equal(await page.getAttribute('#prestamos-lista', 'aria-live'), 'polite');
+
+    await page.waitForFunction(
+      () => {
+        const lista = document.getElementById('prestamos-lista');
+        return (
+          lista !== null &&
+          !lista.hasAttribute('aria-busy') &&
+          /Todavía no registraste préstamos/.test(lista.textContent)
+        );
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+
+    // Fechas por defecto: hoy y catorce días después.
+    assert.equal(await page.inputValue('#loaned_at'), fechaHoy);
+    assert.equal(await page.inputValue('#due_date'), fechaLocalISO(14));
+
+    // ---------- Validación accesible: falta la persona ----------
+    await page.fill('#loaned_to', '');
+    await page.click('#btn-prestar');
+    await page.waitForSelector('#loaned_to[aria-invalid="true"]', { timeout: 10000 });
+    assert.match(
+      await page.locator('#loaned_to-error').innerText(),
+      /El nombre de la persona es obligatorio/
+    );
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'loaned_to');
+
+    // ---------- Alta del préstamo desde la ficha del libro ----------
+    await page.fill('#loaned_to', 'Ana Pérez');
+    await page.fill('#loaned_at', fechaHoy);
+    await page.fill('#due_date', fechaVencimiento);
+    await page.fill('#loan_notes', 'Lo devuelve después de las vacaciones.');
+    await page.click('#btn-prestar');
+
+    await page.locator('.toast__texto', { hasText: 'Préstamo registrado' }).waitFor({ timeout: 20000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('#prestamos-lista article.prestamo').length === 1,
+      undefined,
+      { timeout: 20000 }
+    );
+    const activo = page.locator('#prestamos-lista article.prestamo').first();
+    assert.equal((await activo.locator('.prestamo__persona').innerText()).trim(), 'Ana Pérez');
+    assert.match(await activo.locator('.prestamo__fechas').innerText(), /^Desde el /);
+    assert.match(await activo.locator('.prestamo__fechas').innerText(), /Vence el /);
+    assert.match(await activo.locator('.prestamo__notas').innerText(), /vacaciones/);
+    assert.equal((await activo.locator('.insignia').textContent()).trim(), 'En préstamo');
+    assert.equal(await activo.locator('[data-devolver]').count(), 1);
+
+    const { rows: prestamosCreados } = await poolMemoria.query(
+      'SELECT id, book_id, loaned_to, due_date, returned_at FROM loans WHERE user_id = $1',
+      [usuario.id]
+    );
+    assert.equal(prestamosCreados.length, 1);
+    const prestamoId = prestamosCreados[0].id;
+    assert.equal(prestamosCreados[0].book_id, libro.id);
+    assert.equal(prestamosCreados[0].loaned_to, 'Ana Pérez');
+    assert.equal(fechaComoISO(prestamosCreados[0].due_date), fechaVencimiento);
+    assert.equal(prestamosCreados[0].returned_at, null);
+
+    // ---------- Badge del catálogo: en préstamo ----------
+    await page.goto(`${baseUrl}/items.html`, { waitUntil: 'load' });
+    await esperarLibros(page, 1);
+    const tarjeta = page.locator('#books-container article.libro', { hasText: 'Cien años de soledad' });
+    assert.equal(await tarjeta.count(), 1);
+    const badge = tarjeta.locator('.libro__prestamo');
+    await badge.waitFor({ timeout: 20000 });
+    assert.match(await badge.getAttribute('class'), /libro__prestamo--active/);
+    assert.equal((await badge.locator('.insignia').textContent()).trim(), 'En préstamo');
+    assert.match(await badge.innerText(), /Ana Pérez/);
+    assert.match(await badge.innerText(), /Vence el /);
+
+    // ---------- Devolución desde el historial del libro ----------
+    await page.goto(`${baseUrl}/edit-item.html?id=${libro.id}`, { waitUntil: 'load' });
+    await page.waitForSelector('#form-editar:not([hidden])', { timeout: 20000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('#prestamos-lista article.prestamo').length === 1,
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.locator('#prestamos-lista [data-devolver]').click();
+
+    const dialogoDevolucion = page.locator('dialog.confirmacion[open]');
+    await dialogoDevolucion.waitFor({ timeout: 10000 });
+    assert.equal(
+      (await page.locator('#confirmacion-titulo').innerText()).trim(),
+      'Marcar préstamo como devuelto'
+    );
+    await dialogoDevolucion.locator('[data-accion="aceptar"]').click();
+
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#prestamos-lista article.prestamo .insignia')?.textContent.trim() ===
+        'Devuelto',
+      undefined,
+      { timeout: 20000 }
+    );
+    const devuelto = page.locator('#prestamos-lista article.prestamo').first();
+    assert.match(await devuelto.locator('.prestamo__fechas').innerText(), /Devuelto el /);
+    assert.equal(await devuelto.locator('[data-devolver]').count(), 0);
+
+    const { rows: prestamoDevuelto } = await poolMemoria.query(
+      'SELECT returned_at FROM loans WHERE id = $1',
+      [prestamoId]
+    );
+    assert.notEqual(prestamoDevuelto[0].returned_at, null);
+
+    // ---------- Historial por libro y filtros de estado por API ----------
+    const historial = await page.evaluate(async (bookId) => {
+      const respuesta = await fetch(`/api/loans?book_id=${bookId}&limit=100`, {
+        headers: { Accept: 'application/json' },
+      });
+      return { status: respuesta.status, cuerpo: await respuesta.json() };
+    }, libro.id);
+    assert.equal(historial.status, 200);
+    assert.equal(historial.cuerpo.meta.total, 1);
+    assert.equal(historial.cuerpo.data[0].book_title, 'Cien años de soledad');
+    assert.equal(historial.cuerpo.data[0].loaned_to, 'Ana Pérez');
+    assert.equal(historial.cuerpo.data[0].due_date, fechaVencimiento);
+    assert.equal(historial.cuerpo.data[0].state, 'returned');
+
+    const activosApi = await page.evaluate(async () => {
+      const respuesta = await fetch('/api/loans?state=active&limit=100', {
+        headers: { Accept: 'application/json' },
+      });
+      return { status: respuesta.status, cuerpo: await respuesta.json() };
+    });
+    assert.equal(activosApi.status, 200);
+    assert.equal(activosApi.cuerpo.meta.total, 0);
+
+    // ---------- El catálogo ya no muestra ese préstamo ----------
+    await page.goto(`${baseUrl}/items.html`, { waitUntil: 'load' });
+    await esperarLibros(page, 1);
+    assert.equal(await page.locator('#books-container .libro__prestamo').count(), 0);
+
+    // ---------- Un préstamo vencido pinta el estado «Vencido» ----------
+    await page.goto(`${baseUrl}/edit-item.html?id=${libro.id}`, { waitUntil: 'load' });
+    await page.waitForSelector('#form-editar:not([hidden])', { timeout: 20000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('#prestamos-lista article.prestamo').length === 1,
+      undefined,
+      { timeout: 20000 }
+    );
+    await page.fill('#loaned_to', 'Beto Ruiz');
+    await page.fill('#due_date', fechaVencida);
+    await page.click('#btn-prestar');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#prestamos-lista article.prestamo').length === 2,
+      undefined,
+      { timeout: 20000 }
+    );
+    const vencido = page.locator('#prestamos-lista article.prestamo').first();
+    assert.match(await vencido.getAttribute('class'), /prestamo--overdue/);
+    assert.equal((await vencido.locator('.insignia').textContent()).trim(), 'Vencido');
+
+    const vencidosApi = await page.evaluate(async () => {
+      const respuesta = await fetch('/api/loans?state=overdue&limit=100', {
+        headers: { Accept: 'application/json' },
+      });
+      return { status: respuesta.status, cuerpo: await respuesta.json() };
+    });
+    assert.equal(vencidosApi.status, 200);
+    assert.equal(vencidosApi.cuerpo.meta.total, 1);
+    assert.equal(vencidosApi.cuerpo.data[0].loaned_to, 'Beto Ruiz');
+
+    await page.goto(`${baseUrl}/items.html`, { waitUntil: 'load' });
+    await esperarLibros(page, 1);
+    const badgeVencido = page.locator('#books-container .libro__prestamo');
+    await badgeVencido.waitFor({ timeout: 20000 });
+    assert.match(await badgeVencido.getAttribute('class'), /libro__prestamo--overdue/);
+    assert.equal((await badgeVencido.locator('.insignia').textContent()).trim(), 'Vencido');
+    assert.match(await badgeVencido.innerText(), /Beto Ruiz/);
+
+    assertSinErroresDePagina(diagnostico, 'préstamos');
+  }
+);
+
+test(
+  '11. portada local: subir desde el alta, verla en la tarjeta y quitarla desde la edición',
   { timeout: 120000 },
   async (t) => {
     const usuario = await crearUsuarioE2E({
