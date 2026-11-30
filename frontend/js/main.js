@@ -10,6 +10,7 @@
     inicio: 'index.html',
     dashboard: 'dashboard.html',
     catalogo: 'items.html',
+    deseos: 'wishlist.html',
     crear: 'create-item.html',
     editar: 'edit-item.html',
     admin: 'admin.html',
@@ -246,6 +247,7 @@
         ? [
             enlaceNav(PAGINAS.dashboard, 'Mi biblioteca'),
             enlaceNav(PAGINAS.catalogo, 'Catálogo'),
+            enlaceNav(PAGINAS.deseos, 'Lista de deseos'),
             enlaceNav(PAGINAS.crear, 'Agregar libro'),
             esAdmin ? enlaceNav(PAGINAS.admin, 'Administración') : '',
           ].join('')

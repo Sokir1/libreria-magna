@@ -34,6 +34,8 @@ const { notFound } = require('./middleware/notFound');
 
 const authRoutes = require('./routes/authRoutes');
 const bookRoutes = require('./routes/bookRoutes');
+const loanRoutes = require('./routes/loanRoutes');
+const wishlistRoutes = require('./routes/wishlistRoutes');
 const userRoutes = require('./routes/userRoutes');
 const docsRoutes = require('./routes/docsRoutes');
 const opsRoutes = require('./routes/opsRoutes');
@@ -99,6 +101,8 @@ app.use('/api/auth/register', registerLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/books', writeLimiter, bookRoutes);
+app.use('/api/loans', writeLimiter, loanRoutes);
+app.use('/api/wishlist', writeLimiter, wishlistRoutes);
 app.use('/api/users', userRoutes);
 
 // 404 JSON para cualquier ruta de API no reconocida.

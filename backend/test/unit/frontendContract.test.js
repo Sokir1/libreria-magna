@@ -15,7 +15,14 @@ const path = require('node:path');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { GENEROS, registro, libroCrear, libroActualizar } = require('../../schemas');
+const {
+  GENEROS,
+  registro,
+  passwordActualizar,
+  perfilActualizar,
+  libroCrear,
+  libroActualizar,
+} = require('../../schemas');
 
 const RUTA_PAGINAS = path.join(__dirname, '..', '..', '..', 'frontend', 'pages');
 const PAGINAS_CON_FORMULARIO_DE_LIBRO = ['create-item.html', 'edit-item.html'];
@@ -99,6 +106,44 @@ function maximoPasswordRegistro() {
   );
 }
 
+/** Mínimo que acepta el cambio de contraseña, por sondeo conductual. */
+function minimoPasswordCambio() {
+  for (let largo = 1; largo <= 20; largo += 1) {
+    const password = ('a1' + 'x'.repeat(20)).slice(0, largo);
+    const resultado = passwordActualizar.safeParse({ currentPassword: 'actual1', newPassword: password });
+    if (resultado.success) return largo;
+  }
+  assert.fail('No se encontró el mínimo de newPassword de schemas/auth.js');
+}
+
+/** Máximo que acepta el cambio de contraseña, por sondeo conductual. */
+function maximoPasswordCambio() {
+  return mayorAceptado(
+    (largo) =>
+      passwordActualizar.safeParse({
+        currentPassword: 'actual1',
+        newPassword: ('a1' + 'x'.repeat(200)).slice(0, largo),
+      }).success,
+    minimoPasswordCambio()
+  );
+}
+
+/** Mínimo del nombre de perfil que acepta schemas/auth.js. */
+function minimoNombrePerfil() {
+  for (let largo = 1; largo <= 10; largo += 1) {
+    if (perfilActualizar.safeParse({ name: 'N'.repeat(largo) }).success) return largo;
+  }
+  assert.fail('No se encontró el mínimo de name de schemas/auth.js');
+}
+
+/** Máximo del nombre de perfil que acepta schemas/auth.js. */
+function maximoNombrePerfil() {
+  return mayorAceptado(
+    (largo) => perfilActualizar.safeParse({ name: 'N'.repeat(largo) }).success,
+    minimoNombrePerfil()
+  );
+}
+
 // ------------------------------------------------------------
 // Catálogo de géneros
 // ------------------------------------------------------------
@@ -162,6 +207,62 @@ test('register.html no acepta contraseñas que el backend rechazaría', () => {
   assert.ok(
     maxlength <= maximoPasswordRegistro(),
     `register.html permite ${maxlength} caracteres y schemas/auth.js rechaza más de ${maximoPasswordRegistro()}`
+  );
+});
+
+// ------------------------------------------------------------
+// Perfil y cambio de contraseña
+// ------------------------------------------------------------
+test('profile.html no acepta contraseñas nuevas que el backend rechazaría', () => {
+  const html = leerPagina('profile.html');
+  const nueva = campo(html, 'new-password');
+  const confirmacion = campo(html, 'confirm-new-password');
+
+  for (const [id, input] of [
+    ['#new-password', nueva],
+    ['#confirm-new-password', confirmacion],
+  ]) {
+    const minlength = Number(atributo(input, 'minlength'));
+    const maxlength = Number(atributo(input, 'maxlength'));
+
+    assert.ok(Number.isInteger(minlength), `profile.html debe declarar minlength en ${id}`);
+    assert.ok(
+      minlength >= minimoPasswordCambio(),
+      `profile.html exige ${minlength} caracteres en ${id} y schemas/auth.js al menos ${minimoPasswordCambio()}`
+    );
+    assert.ok(Number.isInteger(maxlength), `profile.html debe declarar maxlength en ${id}`);
+    assert.ok(
+      maxlength <= maximoPasswordCambio(),
+      `profile.html permite ${maxlength} caracteres en ${id} y schemas/auth.js rechaza más de ${maximoPasswordCambio()}`
+    );
+  }
+
+  const ayuda = buscarEtiqueta(
+    html,
+    /<p\b[^>]*\sid="new-password-ayuda"[^>]*>([\s\S]*?)<\/p>/i,
+    'profile.html debe incluir la ayuda #new-password-ayuda'
+  );
+  assert.match(ayuda, /Mínimo 8 caracteres/);
+  assert.match(ayuda, /letra/i);
+  assert.match(ayuda, /número/i);
+});
+
+test('profile.html usa los mismos límites de nombre y avatar que el backend', () => {
+  const html = leerPagina('profile.html');
+  const nombre = campo(html, 'profile-name');
+  const avatar = campo(html, 'profile-avatar');
+
+  assert.ok(
+    Number(atributo(nombre, 'minlength')) >= minimoNombrePerfil(),
+    'profile.html debe exigir al menos el mínimo de nombre del backend'
+  );
+  assert.ok(
+    Number(atributo(nombre, 'maxlength')) <= maximoNombrePerfil(),
+    'profile.html no debe permitir nombres más largos que el backend'
+  );
+  assert.ok(
+    Number(atributo(avatar, 'maxlength')) <= 500,
+    'profile.html no debe permitir URLs de avatar más largas que el backend'
   );
 });
 

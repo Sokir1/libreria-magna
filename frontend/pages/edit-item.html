@@ -252,6 +252,81 @@
           <a class="boton boton--fantasma" href="items.html">Cancelar</a>
         </div>
       </form>
+
+      <section class="panel prestamos" id="prestamos-libro" aria-labelledby="prestamos-titulo">
+        <header class="prestamos__cabecera">
+          <p class="sobrelinea">Circulación</p>
+          <h2 id="prestamos-titulo">Préstamos</h2>
+          <p class="texto-suave">
+            Registra a quién le prestaste este libro y hasta cuándo. Los préstamos
+            vencidos se marcan en rojo y podés devolverlos desde el historial.
+          </p>
+        </header>
+
+        <div id="prestamos-error" class="alerta alerta--error" role="alert" hidden></div>
+
+        <form id="loan-form" class="formulario" novalidate>
+          <div class="formulario__grid">
+            <div class="campo">
+              <label for="loaned_to">
+                ¿A quién? <span class="campo__requerido" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="campo__control"
+                type="text"
+                id="loaned_to"
+                name="loaned_to"
+                maxlength="120"
+                autocomplete="off"
+                required
+                data-error-id="loaned_to-error"
+                aria-describedby="loaned_to-error">
+              <p class="campo__error" id="loaned_to-error" aria-live="polite"></p>
+            </div>
+
+            <div class="campo">
+              <label for="loaned_at">Fecha del préstamo</label>
+              <input class="campo__control" type="date" id="loaned_at" name="loaned_at">
+            </div>
+
+            <div class="campo">
+              <label for="due_date">
+                Vence <span class="campo__requerido" aria-hidden="true">*</span>
+              </label>
+              <input
+                class="campo__control"
+                type="date"
+                id="due_date"
+                name="due_date"
+                required
+                data-error-id="due_date-error"
+                aria-describedby="due_date-error">
+              <p class="campo__error" id="due_date-error" aria-live="polite"></p>
+            </div>
+
+            <div class="campo campo--ancho">
+              <label for="loan_notes">Notas del préstamo <span class="texto-tenue">(opcional)</span></label>
+              <textarea
+                class="campo__control campo__control--area"
+                id="loan_notes"
+                name="loan_notes"
+                rows="3"
+                maxlength="2000"
+                placeholder="Acordate de quién lo tiene y en qué quedaron."
+                aria-describedby="loan_notes-ayuda"></textarea>
+              <p class="campo__ayuda" id="loan_notes-ayuda">Máximo 2000 caracteres.</p>
+            </div>
+          </div>
+
+          <div class="formulario__acciones">
+            <button class="boton boton--primario" type="submit" id="btn-prestar">Registrar préstamo</button>
+          </div>
+        </form>
+
+        <div id="prestamos-lista" class="prestamos__lista" aria-live="polite">
+          <p class="texto-suave">Cargando préstamos…</p>
+        </div>
+      </section>
     </div>
 
     <noscript>

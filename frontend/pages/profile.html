@@ -57,6 +57,118 @@
       </div>
     </section>
 
+    <section class="panel seccion" aria-labelledby="editar-perfil-titulo">
+      <header class="panel__cabecera">
+        <p class="sobrelinea">Tus datos</p>
+        <h2 id="editar-perfil-titulo">Editar perfil</h2>
+        <p class="texto-suave">Cambiá tu nombre o la imagen con la que aparecés en la biblioteca.</p>
+      </header>
+
+      <div id="profile-form-error" class="alerta alerta--error" role="alert" hidden></div>
+
+      <form id="profile-form" class="formulario" novalidate>
+        <div class="campo">
+          <label for="profile-name">Nombre</label>
+          <input
+            class="campo__control"
+            type="text"
+            id="profile-name"
+            name="name"
+            autocomplete="name"
+            placeholder="Tu nombre"
+            minlength="2"
+            maxlength="120"
+            required
+            aria-describedby="profile-name-ayuda profile-name-error">
+          <p class="campo__ayuda" id="profile-name-ayuda">Entre 2 y 120 caracteres.</p>
+          <p class="campo__error" id="profile-name-error" aria-live="polite"></p>
+        </div>
+
+        <div class="campo">
+          <label for="profile-avatar">Avatar <span class="texto-tenue">(opcional)</span></label>
+          <input
+            class="campo__control"
+            type="url"
+            id="profile-avatar"
+            name="avatar_url"
+            inputmode="url"
+            placeholder="https://…"
+            maxlength="500"
+            aria-describedby="profile-avatar-ayuda profile-avatar-error">
+          <p class="campo__ayuda" id="profile-avatar-ayuda">URL http(s) de una imagen. Si queda vacía, usamos tu inicial.</p>
+          <p class="campo__error" id="profile-avatar-error" aria-live="polite"></p>
+        </div>
+
+        <div class="formulario__acciones">
+          <button class="boton boton--primario" type="submit" id="btn-profile">Guardar perfil</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel seccion" aria-labelledby="password-titulo">
+      <header class="panel__cabecera">
+        <p class="sobrelinea">Seguridad</p>
+        <h2 id="password-titulo">Cambiar contraseña</h2>
+        <p class="texto-suave">Necesitás tu contraseña actual. Al cambiarla se renueva la sesión.</p>
+      </header>
+
+      <div id="password-form-error" class="alerta alerta--error" role="alert" hidden></div>
+
+      <form id="password-form" class="formulario" novalidate>
+        <div class="campo">
+          <label for="current-password">Contraseña actual</label>
+          <input
+            class="campo__control"
+            type="password"
+            id="current-password"
+            name="currentPassword"
+            autocomplete="current-password"
+            required
+            aria-describedby="current-password-error">
+          <p class="campo__error" id="current-password-error" aria-live="polite"></p>
+        </div>
+
+        <div class="campo">
+          <label for="new-password">Nueva contraseña</label>
+          <input
+            class="campo__control"
+            type="password"
+            id="new-password"
+            name="newPassword"
+            autocomplete="new-password"
+            placeholder="Mínimo 8 caracteres"
+            minlength="8"
+            maxlength="72"
+            required
+            aria-describedby="new-password-ayuda new-password-error">
+          <p class="campo__ayuda" id="new-password-ayuda">
+            Mínimo 8 caracteres, con al menos una letra y un número.
+          </p>
+          <p class="campo__error" id="new-password-error" aria-live="polite"></p>
+        </div>
+
+        <div class="campo">
+          <label for="confirm-new-password">Confirmar nueva contraseña</label>
+          <input
+            class="campo__control"
+            type="password"
+            id="confirm-new-password"
+            name="confirmPassword"
+            autocomplete="new-password"
+            placeholder="Repite la nueva contraseña"
+            minlength="8"
+            maxlength="72"
+            required
+            aria-describedby="confirm-new-password-error">
+          <p class="campo__error" id="confirm-new-password-error" aria-live="polite"></p>
+        </div>
+
+        <div class="formulario__acciones">
+          <button class="boton boton--primario" type="submit" id="btn-password">Cambiar contraseña</button>
+        </div>
+      </form>
+    </section>
+
     <section class="panel seccion" aria-labelledby="preferencias-titulo">
       <header class="panel__cabecera">
         <p class="sobrelinea">A tu manera</p>

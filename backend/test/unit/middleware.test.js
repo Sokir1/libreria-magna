@@ -108,14 +108,14 @@ test('requireAuth responde 401 cuando no hay sesión', async () => {
   assert.equal(pool.llamadas.length, 0, 'sin usuario en sesión no consulta la base');
 });
 
-test('requireAuth refresca nombre, correo y rol desde PostgreSQL', async () => {
+test('requireAuth refresca nombre, correo, rol, avatar y alta desde PostgreSQL', async () => {
   pool.setNextResult([
     {
       id: 1,
       name: 'Ana Actualizada',
       email: 'ana@example.com',
       role: 'admin',
-      avatar_url: '',
+      avatar_url: 'https://example.com/ana.png',
       created_at: '2026-01-01T00:00:00.000Z',
     },
   ]);
@@ -138,6 +138,8 @@ test('requireAuth refresca nombre, correo y rol desde PostgreSQL', async () => {
     name: 'Ana Actualizada',
     email: 'ana@example.com',
     role: 'admin',
+    avatar_url: 'https://example.com/ana.png',
+    created_at: '2026-01-01T00:00:00.000Z',
   });
   assert.match(
     pool.llamadas[0].sql,

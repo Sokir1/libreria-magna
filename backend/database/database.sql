@@ -11,6 +11,7 @@
 -- del esquema, aplicá después, en orden:
 --   database/migrations/001_indices_y_restricciones.sql
 --   database/migrations/002_alinear_usuarios_y_auditoria.sql
+--   database/migrations/003_wishlist.sql
 --
 -- El nombre interno de la base (`libreria_pablito`) se conserva por
 -- compatibilidad con la versión académica del proyecto.
@@ -142,6 +143,100 @@ COMMENT ON COLUMN books.updated_at IS
   'Última modificación; bookService la actualiza al editar.';
 
 -- ------------------------------------------------------------
+-- Préstamos
+-- ------------------------------------------------------------
+-- Un libro puede prestarse varias veces a lo largo del tiempo: cada
+-- fila es un préstamo con su vencimiento y, si ya volvió, su fecha de
+-- devolución. `returned_at IS NULL` significa que sigue en préstamo.
+CREATE TABLE IF NOT EXISTS loans (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  loaned_to VARCHAR(120) NOT NULL,
+  loaned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  due_date DATE NOT NULL,
+  returned_at TIMESTAMP,
+  notes TEXT NOT NULL DEFAULT '',
+  CONSTRAINT loans_loaned_to_length_check
+    CHECK (
+      char_length(loaned_to) BETWEEN 1 AND 120
+      AND char_length(btrim(loaned_to)) > 0
+    )
+);
+
+COMMENT ON TABLE loans IS
+  'Préstamos de libros de la biblioteca personal: a quién, desde cuándo, hasta cuándo y cuándo volvió.';
+COMMENT ON COLUMN loans.id IS
+  'Identificador interno del préstamo.';
+COMMENT ON COLUMN loans.user_id IS
+  'Dueño del libro que se presta. FK a users(id) con ON DELETE CASCADE.';
+COMMENT ON COLUMN loans.book_id IS
+  'Libro prestado. FK a books(id) con ON DELETE CASCADE; el servicio exige que sea del mismo usuario.';
+COMMENT ON COLUMN loans.loaned_to IS
+  'Nombre de la persona a la que se prestó; entre 1 y 120 caracteres y no puede ser solo espacios.';
+COMMENT ON COLUMN loans.loaned_at IS
+  'Fecha y hora en que salió el libro; por defecto, el momento del alta.';
+COMMENT ON COLUMN loans.due_date IS
+  'Fecha de vencimiento del préstamo; se compara con CURRENT_DATE para marcarlo vencido.';
+COMMENT ON COLUMN loans.returned_at IS
+  'Momento en que volvió el libro; NULL mientras siga prestado.';
+COMMENT ON COLUMN loans.notes IS
+  'Nota personal breve sobre el préstamo; cadena vacía si no hay nota.';
+
+-- Lista de deseos
+-- ------------------------------------------------------------
+-- Separa "libro que quiero comprar" de "libro que ya tengo sin leer":
+-- books guarda lo que está en casa y wishlist_items lo que todavía
+-- falta comprar. bought_at marca la compra sin borrar el historial.
+CREATE TABLE IF NOT EXISTS wishlist_items (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title VARCHAR(300) NOT NULL,
+  author VARCHAR(255) NOT NULL DEFAULT '',
+  genre VARCHAR(100),
+  priority INTEGER NOT NULL DEFAULT 3,
+  price NUMERIC(10, 2),
+  notes TEXT NOT NULL DEFAULT '',
+  book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  bought_at TIMESTAMP,
+  CONSTRAINT wishlist_items_priority_check
+    CHECK (priority BETWEEN 1 AND 5),
+  CONSTRAINT wishlist_items_price_check
+    CHECK (price IS NULL OR price >= 0),
+  CONSTRAINT wishlist_items_title_length_check
+    CHECK (
+      char_length(title) BETWEEN 1 AND 300
+      AND char_length(btrim(title)) > 0
+    )
+);
+
+COMMENT ON TABLE wishlist_items IS
+  'Lista de deseos personal: libros que el usuario quiere comprar, separados del catálogo de libros que ya tiene.';
+COMMENT ON COLUMN wishlist_items.id IS
+  'Identificador interno del ítem de la lista de deseos.';
+COMMENT ON COLUMN wishlist_items.user_id IS
+  'Dueño del ítem. FK a users(id) con ON DELETE CASCADE.';
+COMMENT ON COLUMN wishlist_items.title IS
+  'Título que se quiere comprar; entre 1 y 300 caracteres y no puede ser solo espacios.';
+COMMENT ON COLUMN wishlist_items.author IS
+  'Autor o autora del libro; cadena vacía si no se conoce.';
+COMMENT ON COLUMN wishlist_items.genre IS
+  'Género opcional. La API lo valida contra el catálogo GENEROS de schemas/comunes.js.';
+COMMENT ON COLUMN wishlist_items.priority IS
+  'Prioridad de compra entera de 1 (más alta) a 5 (más baja); por defecto 3.';
+COMMENT ON COLUMN wishlist_items.price IS
+  'Precio estimado opcional en la moneda de la persona; NULL si no se cargó.';
+COMMENT ON COLUMN wishlist_items.notes IS
+  'Nota personal breve; cadena vacía si no hay nota.';
+COMMENT ON COLUMN wishlist_items.book_id IS
+  'Libro opcional del catálogo con el que se relaciona el deseo; NULL si no aplica.';
+COMMENT ON COLUMN wishlist_items.created_at IS
+  'Fecha en que se agregó el ítem a la lista de deseos.';
+COMMENT ON COLUMN wishlist_items.bought_at IS
+  'Fecha en que se compró el libro; NULL mientras siga pendiente.';
+
+-- ------------------------------------------------------------
 -- Auditoría de seguridad
 -- ------------------------------------------------------------
 -- `target_type` + `target_id` identifican el recurso afectado sin
@@ -258,6 +353,38 @@ BEGIN
   END IF;
 END
 $$;
+
+-- Préstamos: listado del usuario por fecha del préstamo.
+CREATE INDEX IF NOT EXISTS idx_loans_user_loaned
+  ON loans (user_id, loaned_at DESC, id DESC);
+COMMENT ON INDEX idx_loans_user_loaned IS
+  'Acelera GET /api/loans por usuario (ORDER BY loaned_at DESC, id DESC) y cubre la FK para el borrado en cascada.';
+
+-- Préstamos: historial por libro.
+CREATE INDEX IF NOT EXISTS idx_loans_book_loaned
+  ON loans (book_id, loaned_at DESC, id DESC);
+COMMENT ON INDEX idx_loans_book_loaned IS
+  'Acelera el historial de préstamos de un libro concreto.';
+
+-- Préstamos: filtro por estado (devuelto, activo o vencido).
+CREATE INDEX IF NOT EXISTS idx_loans_user_returned_due
+  ON loans (user_id, returned_at, due_date);
+COMMENT ON INDEX idx_loans_user_returned_due IS
+  'Acelera los filtros state=active|returned|overdue del listado de préstamos.';
+
+-- Lista de deseos: pendientes ordenados por prioridad (1 = más alta)
+--   SELECT * FROM wishlist_items WHERE user_id = $1 ORDER BY priority ASC;
+CREATE INDEX IF NOT EXISTS idx_wishlist_user_priority
+  ON wishlist_items (user_id, priority ASC, created_at DESC);
+COMMENT ON INDEX idx_wishlist_user_priority IS
+  'Acelera el listado de la lista de deseos por prioridad y fecha, y cubre la FK del usuario para el borrado en cascada.';
+
+-- Lista de deseos: separar pendientes de comprados.
+--   SELECT * FROM wishlist_items WHERE user_id = $1 AND bought_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_wishlist_user_bought
+  ON wishlist_items (user_id, bought_at);
+COMMENT ON INDEX idx_wishlist_user_bought IS
+  'Acelera el filtro pendientes/comprados de la lista de deseos.';
 
 -- Auditoría: eventos recientes por actor, por acción y por recurso.
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created

@@ -38,6 +38,81 @@
     return error?.name === 'AbortError' || controlador?.signal?.aborted === true;
   }
 
+  /* ---------- Préstamos ---------- */
+  const ETIQUETAS_PRESTAMO = Object.freeze({
+    active: 'En préstamo',
+    overdue: 'Vencido',
+    returned: 'Devuelto',
+  });
+
+  function estadoPrestamo(prestamo) {
+    if (prestamo?.state === 'overdue' || prestamo?.state === 'returned') return prestamo.state;
+    return 'active';
+  }
+
+  function fechaPrestamo(valor) {
+    if (!valor) return '—';
+    const soloFecha = String(valor).slice(0, 10);
+    return ui.formatearFecha(`${soloFecha}T00:00:00`);
+  }
+
+  function prestamoBadgeHTML(prestamo) {
+    if (!prestamo) return '';
+    const estado = estadoPrestamo(prestamo);
+    const persona = texto(prestamo.loaned_to, 'sin nombre');
+    const detalle =
+      estado === 'returned'
+        ? `Devuelto el ${fechaPrestamo(prestamo.returned_at)}`
+        : `Vence el ${fechaPrestamo(prestamo.due_date)}`;
+
+    return (
+      '<p class="libro__prestamo libro__prestamo--' + estado + '">' +
+      `<span class="insignia insignia--prestamo-${estado}">${ETIQUETAS_PRESTAMO[estado]}</span>` +
+      `<span>${ui.escapeHTML(persona)} · ${detalle}</span>` +
+      '</p>'
+    );
+  }
+
+  /** Índice book_id → préstamo pendiente para pintar el badge del catálogo. */
+  function mapaPrestamos(prestamos) {
+    const mapa = new Map();
+    for (const prestamo of prestamos) {
+      if (!prestamo || prestamo.returned_at) continue;
+      const clave = String(prestamo.book_id);
+      if (!mapa.has(clave)) mapa.set(clave, prestamo);
+    }
+    return mapa;
+  }
+
+  function prestamoHTML(prestamo) {
+    const estado = estadoPrestamo(prestamo);
+    const id = prestamo?.id;
+    const persona = texto(prestamo?.loaned_to, 'Sin nombre');
+    const notas = texto(prestamo?.notes);
+    const detalle =
+      estado === 'returned'
+        ? `Devuelto el ${fechaPrestamo(prestamo.returned_at)}`
+        : `Vence el ${fechaPrestamo(prestamo.due_date)}`;
+    const devolver =
+      estado === 'returned' || id === undefined || id === null
+        ? ''
+        : `<button class="boton boton--fantasma" type="button" data-devolver="${ui.escapeHTML(id)}">Marcar devuelto</button>`;
+
+    return (
+      '<article class="prestamo prestamo--' + estado + '">' +
+      '<div class="prestamo__cuerpo">' +
+      `<p class="prestamo__persona">${ui.escapeHTML(persona)}</p>` +
+      `<p class="prestamo__fechas">Desde el ${fechaPrestamo(prestamo.loaned_at)} · ${detalle}</p>` +
+      (notas ? `<p class="prestamo__notas">${ui.escapeHTML(notas)}</p>` : '') +
+      '</div>' +
+      '<div class="prestamo__acciones">' +
+      `<span class="insignia insignia--prestamo-${estado}">${ETIQUETAS_PRESTAMO[estado]}</span>` +
+      devolver +
+      '</div>' +
+      '</article>'
+    );
+  }
+
   function libroCard(libro, opciones = {}) {
     const id = libro?.id;
     const titulo = texto(libro?.title, 'Libro sin título');
@@ -72,6 +147,7 @@
       `<h3 class="libro__titulo"><a href="${enlace}">${ui.escapeHTML(titulo)}</a></h3>` +
       `<p class="libro__autor">${ui.escapeHTML(autor)}</p>` +
       `<p class="libro__genero">${ui.escapeHTML(genero)}</p>` +
+      prestamoBadgeHTML(opciones.prestamo) +
       '<div class="libro__meta">' +
       ui.badgeEstado(libro?.status) +
       '<span class="libro__rating">' + ui.formatearRating(libro?.rating) + '</span>' +
@@ -379,6 +455,7 @@
       verTodos: false,
       tamano: tamanoPaginaPreferido(),
       cargando: false,
+      prestamos: new Map(),
     };
 
     let temporizadorBusqueda = null;
@@ -440,11 +517,20 @@
         if (estado.verTodos) parametros.set('scope', 'all');
         const ruta = `/books?${parametros.toString()}`;
 
-        const respuesta = await api.get(ruta, { signal: controlador.signal });
+        // Los préstamos son un complemento: si fallan, el catálogo sigue
+        // funcionando sin badges. Se piden en paralelo con la página de
+        // libros para no sumar una espera extra al cambiar de página.
+        const [respuesta, respuestaPrestamos] = await Promise.all([
+          api.get(ruta, { signal: controlador.signal }),
+          api
+            .get('/loans?state=active&limit=100', { signal: controlador.signal })
+            .catch(() => null),
+        ]);
         if (secuencia !== estado.secuencia) return;
 
         const meta = respuesta?.meta || {};
         estado.libros = main.normalizarLista(respuesta);
+        estado.prestamos = mapaPrestamos(main.normalizarLista(respuestaPrestamos));
         estado.total = Number(meta.total) || 0;
         estado.totalPaginas = Number(meta.totalPages) || 0;
         render();
@@ -496,6 +582,7 @@
           libroCard(libro, {
             acciones: true,
             mostrarPropietario: estado.verTodos,
+            prestamo: estado.prestamos.get(String(libro.id)),
           })
         )
         .join('');
@@ -979,6 +1066,140 @@
     formulario.addEventListener('submit', (evento) => guardarLibro(evento, formulario, false));
   }
 
+  /**
+   * Panel de préstamos de la ficha del libro: alta, historial y
+   * devolución. La lista incluye devueltos para conservar la memoria
+   * de a quién se prestó cada ejemplar.
+   */
+  function iniciarPrestamosLibro(libro) {
+    const formulario = document.getElementById('loan-form');
+    const lista = document.getElementById('prestamos-lista');
+    if (!formulario || !lista || !libro) return;
+
+    const nombre = document.getElementById('loaned_to');
+    const fechaDesde = document.getElementById('loaned_at');
+    const fechaVence = document.getElementById('due_date');
+    const notas = document.getElementById('loan_notes');
+    const boton = document.getElementById('btn-prestar');
+
+    function fechaLocal(fecha) {
+      const anio = fecha.getFullYear();
+      const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+      const dia = String(fecha.getDate()).padStart(2, '0');
+      return `${anio}-${mes}-${dia}`;
+    }
+
+    function fechasPorDefecto() {
+      const hoy = new Date();
+      if (fechaDesde && !fechaDesde.value) fechaDesde.value = fechaLocal(hoy);
+      if (fechaVence && !fechaVence.value) {
+        const vence = new Date(hoy);
+        vence.setDate(vence.getDate() + 14);
+        fechaVence.value = fechaLocal(vence);
+      }
+    }
+
+    async function cargar() {
+      lista.setAttribute('aria-busy', 'true');
+      try {
+        const respuesta = await api.get(
+          `/loans?book_id=${encodeURIComponent(libro.id)}&limit=100`
+        );
+        const prestamos = main.normalizarLista(respuesta);
+        lista.innerHTML = prestamos.length
+          ? prestamos.map(prestamoHTML).join('')
+          : '<p class="texto-suave">Todavía no registraste préstamos de este libro.</p>';
+      } catch (error) {
+        lista.innerHTML =
+          '<p class="texto-suave">No se pudo cargar el historial de préstamos.</p>';
+        ui.toast(error?.message || 'No se pudo cargar el historial de préstamos.', 'error');
+      } finally {
+        lista.removeAttribute('aria-busy');
+      }
+    }
+
+    [nombre, fechaVence].forEach((campo) => {
+      if (!campo) return;
+      campo.addEventListener('input', () => ui.limpiarErrorCampo(campo, campo.dataset.errorId));
+    });
+
+    formulario.addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      ui.ocultarAlerta('prestamos-error');
+      [nombre, fechaVence].forEach((campo) => {
+        if (campo) ui.limpiarErrorCampo(campo, campo.dataset.errorId);
+      });
+
+      const prestatario = nombre?.value.trim() || '';
+      const vencimiento = fechaVence?.value || '';
+      let valido = true;
+
+      if (!prestatario) {
+        ui.marcarErrorCampo(nombre, 'El nombre de la persona es obligatorio.', 'loaned_to-error');
+        valido = false;
+      }
+      if (!vencimiento) {
+        ui.marcarErrorCampo(fechaVence, 'Indicá hasta cuándo se presta.', 'due_date-error');
+        valido = false;
+      }
+      if (!valido) {
+        ui.enfocarPrimerError(formulario);
+        return;
+      }
+
+      const datos = {
+        book_id: libro.id,
+        loaned_to: prestatario,
+        due_date: vencimiento,
+        notes: notas?.value.trim() || '',
+      };
+      if (fechaDesde?.value) datos.loaned_at = fechaDesde.value;
+
+      ui.setLoading(boton, true);
+      try {
+        const respuesta = await api.post('/loans', datos);
+        ui.toast(respuesta?.message || 'Préstamo registrado.', 'exito');
+        formulario.reset();
+        fechasPorDefecto();
+        await cargar();
+      } catch (error) {
+        const mensaje = error?.message || 'No se pudo registrar el préstamo.';
+        ui.mostrarAlerta('prestamos-error', mensaje);
+        ui.toast(mensaje, 'error');
+      } finally {
+        ui.setLoading(boton, false);
+      }
+    });
+
+    lista.addEventListener('click', async (evento) => {
+      const botonDevolver = evento.target.closest('[data-devolver]');
+      if (!botonDevolver) return;
+      const id = botonDevolver.dataset.devolver;
+      if (!id) return;
+
+      const confirmado = await ui.confirmar({
+        titulo: 'Marcar préstamo como devuelto',
+        mensaje: '¿Confirmas que el libro volvió? La fecha de devolución será la de hoy.',
+        textoOk: 'Sí, volvió',
+        textoCancelar: 'Cancelar',
+      });
+      if (!confirmado) return;
+
+      ui.setLoading(botonDevolver, true);
+      try {
+        const respuesta = await api.put(`/loans/${encodeURIComponent(id)}/return`, {});
+        ui.toast(respuesta?.message || 'Préstamo devuelto.', 'exito');
+        await cargar();
+      } catch (error) {
+        ui.toast(error?.message || 'No se pudo marcar la devolución.', 'error');
+        ui.setLoading(botonDevolver, false);
+      }
+    });
+
+    fechasPorDefecto();
+    cargar();
+  }
+
   function iniciarEditarLibro() {
     const formulario = document.getElementById('edit-book-form');
     if (!formulario) return;
@@ -1051,6 +1272,7 @@
         if (cargando) cargando.hidden = true;
         if (contenedorFormulario) contenedorFormulario.hidden = false;
         if (boton) boton.disabled = false;
+        iniciarPrestamosLibro(libro);
       } catch (error) {
         mostrarNoEncontrado(error?.message || 'El libro no existe o no tienes acceso a él.');
         ui.toast(error?.message || 'No se pudo cargar el libro.', 'error');

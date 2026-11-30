@@ -16,6 +16,7 @@ const {
   DIRECCIONES,
   registro,
   login,
+  passwordActualizar,
   perfilActualizar,
   libroCrear,
   libroActualizar,
@@ -186,6 +187,74 @@ test('login rechaza un correo inválido y una contraseña vacía', () => {
     'password',
     'La contraseña es obligatoria'
   );
+});
+
+// ------------------------------------------------------------
+// Cambio de contraseña
+// ------------------------------------------------------------
+test('passwordActualizar acepta el cambio y descarta campos desconocidos', () => {
+  const datos = exigirExito(passwordActualizar, {
+    currentPassword: 'actual123',
+    newPassword: 'nueva123',
+    confirmPassword: 'nueva123',
+    id: 99,
+    role: 'admin',
+  });
+
+  assert.deepEqual(datos, {
+    currentPassword: 'actual123',
+    newPassword: 'nueva123',
+    confirmPassword: 'nueva123',
+  });
+});
+
+test('passwordActualizar acepta omitir confirmPassword', () => {
+  const datos = exigirExito(passwordActualizar, {
+    currentPassword: 'actual123',
+    newPassword: 'nueva123',
+  });
+
+  assert.equal(datos.confirmPassword, undefined);
+});
+
+test('passwordActualizar exige la contraseña actual', () => {
+  exigirMensajeEnCampo(
+    exigirFallo(passwordActualizar, { newPassword: 'nueva123' }),
+    'currentPassword',
+    'La contraseña actual es obligatoria'
+  );
+  exigirMensajeEnCampo(
+    exigirFallo(passwordActualizar, { currentPassword: '', newPassword: 'nueva123' }),
+    'currentPassword',
+    'La contraseña actual es obligatoria'
+  );
+});
+
+test('passwordActualizar aplica a la nueva la misma política que el registro', () => {
+  const casos = [
+    ['Ab1', 'La contraseña debe tener al menos 8 caracteres'],
+    ['12345678', 'La contraseña debe incluir al menos una letra'],
+    ['abcdefgh', 'La contraseña debe incluir al menos un número'],
+    ['a1'.repeat(40), 'La contraseña no puede superar los 72 caracteres'],
+  ];
+
+  for (const [newPassword, mensaje] of casos) {
+    exigirMensajeEnCampo(
+      exigirFallo(passwordActualizar, { currentPassword: 'actual123', newPassword }),
+      'newPassword',
+      mensaje
+    );
+  }
+});
+
+test('passwordActualizar rechaza una confirmación distinta', () => {
+  const issues = exigirFallo(passwordActualizar, {
+    currentPassword: 'actual123',
+    newPassword: 'nueva123',
+    confirmPassword: 'otra1234',
+  });
+
+  exigirMensajeEnCampo(issues, 'confirmPassword', 'Las contraseñas no coinciden');
 });
 
 // ------------------------------------------------------------

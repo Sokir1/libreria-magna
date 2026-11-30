@@ -1,9 +1,9 @@
 # Pruebas de integración HTTP
 
 Suite end-to-end que ejercita la API real sobre HTTP con PostgreSQL real:
-autenticación y sesión (incluida la regeneración del id), CRUD de libros con
-permisos por propietario, CSRF, cabeceras de seguridad, límites de intentos,
-rutas de administración, revalidación de rol y auditoría.
+autenticación y sesión (incluida la regeneración del id), CRUD de libros y de la
+lista de deseos con permisos por propietario, CSRF, cabeceras de seguridad,
+límites de intentos, rutas de administración, revalidación de rol y auditoría.
 
 Las pruebas viven en `backend/test/integration/` y comparten utilidades en
 `backend/test/support/`. No modifican controladores, servicios ni el esquema.
@@ -62,7 +62,7 @@ Cada test se marca como omitido con el mensaje
 ```
 
 Con `TEST_DATABASE_URL` configurada y PostgreSQL 16 en marcha, la misma ejecución
-incluye las 45 pruebas de integración y el runner informa 219 pruebas en total.
+incluye las 50 pruebas de integración y el runner informa 254 pruebas en total.
 
 ## Variables de entorno
 
@@ -82,7 +82,8 @@ incluye las 45 pruebas de integración y el runner informa 219 pruebas en total.
 | `test/integration/security.test.js` |      5 | Cabeceras de helmet, rutas de admin (401/403/200), `POST` sin y con token CSRF con la configuración real, y 429 en el sexto login fallido.                                                                                                         |
 | `test/integration/sessionSecurity.test.js` | 5 | Regeneración del id al login, degradación de rol inmediata, destrucción de sesión al eliminar la cuenta, límites 120/254 de `users` y eventos de `audit_logs`.                                                                                    |
 | `test/integration/booksLifecycle.test.js` | 10 | Ciclo crear → leer → leyendo → leido → borrar con calificación, aislamiento entre dueños, paginación sin repetidos ni faltantes, orden estable por calificación entre páginas, búsqueda con filtro de estado, rechazos de validación y de restricciones del motor comprobados con SQL directo. |
-| **Total**                           | **45** |                                                                                                                                                                                                                                                    |
+| `test/integration/wishlist.test.js` | 5 | CRUD de la lista de deseos con `{ data, meta }`, prioridad 1..5, filtro pendientes/comprados, `bought_at`, aislamiento entre dos usuarios, 404 (no 403) para ítems ajenos, validaciones zod, paginación/orden y `book_id` limitado a libros propios. |
+| **Total**                           | **50** |                                                                                                                                                                                                                                                    |
 
 ### `test/support/db.js`
 

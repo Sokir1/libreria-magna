@@ -51,7 +51,7 @@ test('createUser hashea la contraseña y no guarda ni devuelve el texto plano', 
   const hash = params[2];
 
   assert.match(sql, /INSERT INTO users \(name, email, password, role\)/);
-  assert.match(sql, /RETURNING id, name, email, role, created_at/);
+  assert.match(sql, /RETURNING id, name, email, role, avatar_url, created_at/);
   assert.match(sql, /VALUES \(\$1, \$2, \$3, \$4\)/);
   assert.ok(!sql.includes('password_hash'));
   assert.deepEqual(params.slice(0, 2), ['Ana', 'ana@example.com']);
@@ -104,6 +104,40 @@ test('login con contraseña incorrecta no valida al usuario', async () => {
 
   assert.equal(await authService.validatePassword('incorrecta1', usuario.password), false);
   assert.equal(await authService.validatePassword('correcta1', usuario.password), true);
+});
+
+test('getPasswordHash devuelve el hash guardado o null si no hay usuario', async () => {
+  pool.setNextResult([{ password: 'hash-bcrypt' }]);
+
+  assert.equal(await authService.getPasswordHash(7), 'hash-bcrypt');
+  assert.match(pool.llamadas[0].sql, /^SELECT password FROM users WHERE id = \$1$/);
+  assert.deepEqual(pool.llamadas[0].params, [7]);
+
+  pool.reset();
+  assert.equal(await authService.getPasswordHash(404), null);
+});
+
+test('updatePassword guarda un hash nuevo y devuelve la fila pública', async () => {
+  const fila = {
+    id: 7,
+    name: 'Ana',
+    email: 'ana@example.com',
+    role: 'user',
+    avatar_url: '',
+    created_at: '2026-01-01T00:00:00.000Z',
+  };
+  pool.setNextResult([fila]);
+
+  const usuario = await authService.updatePassword(7, 'nuevaClave1');
+
+  const { sql, params } = pool.llamadas[0];
+  assert.match(sql, /UPDATE users SET password = \$1/);
+  assert.match(sql, /RETURNING id, name, email, role, avatar_url, created_at/);
+  assert.deepEqual(params.slice(1), [7]);
+  assert.notEqual(params[0], 'nuevaClave1');
+  assert.match(params[0], /^\$2[aby]\$10\$/);
+  assert.equal(await authService.validatePassword('nuevaClave1', params[0]), true);
+  assert.deepEqual(usuario, fila);
 });
 
 // ------------------------------------------------------------

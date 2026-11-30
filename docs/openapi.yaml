@@ -36,11 +36,13 @@ info:
 
     **Límites de peticiones.** El limitador global admite 300 peticiones cada
     15 minutos por IP. Login: 5 intentos fallidos cada 15 minutos. Registro:
-    10 cada hora. Escrituras sobre libros: 60 cada 15 minutos. Al superarlos se
-    responde `429`. La documentación (`/api/docs` y `/api/docs.json`) está
-    excluida del limitador global para que la UI cargue siempre.
+    10 cada hora. Escrituras sobre libros y préstamos: 60 cada 15 minutos. Al
+    superarlos se responde `429`. La documentación (`/api/docs` y
+    `/api/docs.json`) está excluida del limitador global para que la UI cargue
+    siempre.
 
-    **Fechas.** Los `TIMESTAMP` de PostgreSQL viajan como cadenas ISO 8601.
+    **Fechas.** Los `TIMESTAMP` de PostgreSQL viajan como cadenas ISO 8601;
+    `due_date` viaja como fecha AAAA-MM-DD para no depender de la zona horaria.
   contact:
     name: Equipo de Librería Magna
     email: equipo@libreriamagna.example
@@ -56,6 +58,10 @@ tags:
     description: Registro, login, sesión, perfil y flujo de Google OAuth 2.0.
   - name: Libros
     description: CRUD del catálogo personal, búsqueda, estadísticas, paginación, exportación e importación masiva.
+  - name: Préstamos
+    description: Registro de libros prestados, vencimientos, devoluciones e historial por libro.
+  - name: Lista de deseos
+    description: Lista personal de libros que se quieren comprar, con prioridad, precio estimado y estado de compra.
   - name: Usuarios
     description: Administración de cuentas y roles; requiere rol `admin`.
   - name: Documentación
@@ -243,6 +249,8 @@ paths:
                   name: Ana Lectora
                   email: ana.lectora@example.com
                   role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
         "400":
           $ref: "#/components/responses/Validacion"
         "403":
@@ -301,6 +309,8 @@ paths:
                   name: Ana Lectora
                   email: ana.lectora@example.com
                   role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
         "400":
           $ref: "#/components/responses/Validacion"
         "401":
@@ -376,6 +386,8 @@ paths:
                   name: Ana Lectora
                   email: ana.lectora@example.com
                   role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
         "401":
           $ref: "#/components/responses/NoAutorizado"
         "429":
@@ -438,6 +450,71 @@ paths:
           $ref: "#/components/responses/CsrfInvalido"
         "404":
           $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/auth/password:
+    put:
+      tags:
+        - Autenticación
+      operationId: updatePassword
+      summary: Cambiar la contraseña propia
+      description: |
+        Exige `currentPassword` y aplica a `newPassword` la misma política que
+        el registro: entre 8 y 72 caracteres, con al menos una letra y un
+        número. Si llega `confirmPassword`, debe coincidir. Después del cambio
+        la sesión se regenera —igual que en el login— y el id de sesión
+        anterior deja de ser válido. El cuerpo nunca elige a qué cuenta se le
+        cambia la contraseña: siempre es la de la sesión.
+
+        Una contraseña actual incorrecta responde 400. Requiere sesión y token
+        CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordActualizar"
+            example:
+              currentPassword: lectura2026
+              newPassword: lecturaNueva2026
+              confirmPassword: lecturaNueva2026
+      responses:
+        "200":
+          description: Contraseña actualizada; la sesión se regenera con el nuevo id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - user
+                properties:
+                  message:
+                    type: string
+                    const: Contraseña actualizada
+                  user:
+                    $ref: "#/components/schemas/UsuarioSesion"
+              example:
+                message: Contraseña actualizada
+                user:
+                  id: 2
+                  name: Ana Lectora
+                  email: ana.lectora@example.com
+                  role: user
+                  avatar_url: ""
+                  created_at: "2026-01-10T09:30:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
         "429":
           $ref: "#/components/responses/DemasiadasPeticiones"
         "500":
@@ -1132,6 +1209,523 @@ paths:
         "500":
           $ref: "#/components/responses/ErrorInterno"
 
+  /api/wishlist:
+    get:
+      tags:
+        - Lista de deseos
+      operationId: listWishlist
+      summary: Listar la lista de deseos con paginación
+      description: |
+        Devuelve la página actual de la lista de deseos del usuario de la
+        sesión. `data` contiene los ítems y `meta` la paginación
+        (`page`, `limit`, `total`, `totalPages`).
+
+        El orden por defecto es `priority` ascendente: la prioridad 1 es la más
+        alta. `bought=false` muestra solo los pendientes y `bought=true` solo
+        los comprados. `q` busca en título y autor sin distinguir mayúsculas.
+        La prioridad va de 1 a 5.
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/Busqueda"
+        - name: bought
+          in: query
+          required: false
+          description: Filtra pendientes (`false`) o comprados (`true`).
+          schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+          example: "false"
+        - name: sort
+          in: query
+          required: false
+          description: Columna de ordenamiento de la lista de deseos.
+          schema:
+            type: string
+            enum:
+              - priority
+              - created_at
+              - title
+              - author
+              - price
+            default: priority
+          example: priority
+        - name: order
+          in: query
+          required: false
+          description: Sentido del ordenamiento.
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+            default: asc
+          example: asc
+      responses:
+        "200":
+          description: Página de la lista de deseos del usuario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaWishlist"
+              example:
+                data:
+                  - id: 12
+                    user_id: 2
+                    title: El nombre del mundo es Bosque
+                    author: Ursula K. Le Guin
+                    genre: Ciencia ficción
+                    priority: 1
+                    price: 18990
+                    notes: Edición de bolsillo recomendada por el club.
+                    book_id: null
+                    created_at: "2026-02-10T12:00:00.000Z"
+                    bought_at: null
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 1
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    post:
+      tags:
+        - Lista de deseos
+      operationId: createWishlistItem
+      summary: Agregar un ítem a la lista de deseos
+      description: |
+        Crea un ítem para el usuario de la sesión; `user_id` siempre sale de la
+        sesión y se descarta si viene en el body. `title` es obligatorio,
+        `priority` por defecto 3 y el resto de los campos son opcionales. Si se
+        envía `book_id`, el libro debe pertenecer al mismo usuario.
+        Requiere sesión y token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WishlistItemCrear"
+            example:
+              title: El nombre del mundo es Bosque
+              author: Ursula K. Le Guin
+              genre: Ciencia ficción
+              priority: 1
+              price: 18990
+              notes: Edición de bolsillo recomendada por el club.
+      responses:
+        "201":
+          description: Ítem creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - item
+                properties:
+                  message:
+                    type: string
+                    const: Ítem agregado a la lista de deseos
+                  item:
+                    $ref: "#/components/schemas/ItemWishlist"
+              example:
+                message: Ítem agregado a la lista de deseos
+                item:
+                  id: 12
+                  user_id: 2
+                  title: El nombre del mundo es Bosque
+                  author: Ursula K. Le Guin
+                  genre: Ciencia ficción
+                  priority: 1
+                  price: 18990
+                  notes: Edición de bolsillo recomendada por el club.
+                  book_id: null
+                  created_at: "2026-02-10T12:00:00.000Z"
+                  bought_at: null
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/wishlist/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdWishlist"
+    put:
+      tags:
+        - Lista de deseos
+      operationId: updateWishlistItem
+      summary: Actualizar un ítem de la lista de deseos
+      description: |
+        Actualización parcial: solo cambia los campos enviados. Para marcar el
+        ítem como comprado enviá `bought_at` con una fecha ISO 8601; para
+        volver a dejarlo pendiente enviá `bought_at: null`. Un ítem inexistente
+        o de otro usuario responde `404` para no revelar su existencia.
+        Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WishlistItemActualizar"
+            example:
+              bought_at: "2026-02-15T18:30:00.000Z"
+              priority: 2
+      responses:
+        "200":
+          description: Ítem actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - item
+                properties:
+                  message:
+                    type: string
+                    const: Ítem actualizado
+                  item:
+                    $ref: "#/components/schemas/ItemWishlist"
+              example:
+                message: Ítem actualizado
+                item:
+                  id: 12
+                  user_id: 2
+                  title: El nombre del mundo es Bosque
+                  author: Ursula K. Le Guin
+                  genre: Ciencia ficción
+                  priority: 2
+                  price: 18990
+                  notes: Edición de bolsillo recomendada por el club.
+                  book_id: null
+                  created_at: "2026-02-10T12:00:00.000Z"
+                  bought_at: "2026-02-15T18:30:00.000Z"
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    delete:
+      tags:
+        - Lista de deseos
+      operationId: deleteWishlistItem
+      summary: Eliminar un ítem de la lista de deseos
+      description: |
+        Elimina el ítem si pertenece al usuario de la sesión. Un ítem
+        inexistente o ajeno responde `404`. Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        "204":
+          description: Ítem eliminado, sin cuerpo de respuesta.
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/loans:
+    get:
+      tags:
+        - Préstamos
+      operationId: listLoans
+      summary: Listar préstamos con paginación
+      description: |
+        Devuelve los préstamos del usuario autenticado, del más reciente al
+        más antiguo. `state=active` incluye todo lo que sigue sin devolverse
+        (también lo vencido); `state=overdue` lo limita a los vencidos y
+        `state=returned` a los ya devueltos. `book_id` filtra el historial de
+        un libro concreto.
+
+        El dueño va siempre en el `WHERE`, así que un préstamo ajeno nunca
+        aparece. El vencimiento se calcula contra `CURRENT_DATE` y cada fila
+        incluye `state` (`active`, `overdue` o `returned`).
+      parameters:
+        - $ref: "#/components/parameters/Pagina"
+        - $ref: "#/components/parameters/Limite"
+        - $ref: "#/components/parameters/EstadoPrestamo"
+        - $ref: "#/components/parameters/LibroPrestamo"
+      responses:
+        "200":
+          description: Página de préstamos del usuario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaPrestamos"
+              example:
+                data:
+                  - id: 3
+                    user_id: 2
+                    book_id: 7
+                    loaned_to: Marta
+                    loaned_at: "2026-02-01T00:00:00.000Z"
+                    due_date: "2026-02-15"
+                    returned_at: null
+                    notes: ""
+                    state: overdue
+                    book_title: Cien años de soledad
+                    book_author: Gabriel García Márquez
+                meta:
+                  page: 1
+                  limit: 20
+                  total: 1
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+    post:
+      tags:
+        - Préstamos
+      operationId: createLoan
+      summary: Registrar un préstamo
+      description: |
+        Registra que un libro del usuario salió prestado. `book_id` debe ser
+        un libro propio: uno ajeno o inexistente responde `404`. El dueño del
+        préstamo sale siempre de la sesión y `loaned_at` toma la fecha y hora
+        actuales si no se envía. Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrestamoCrear"
+            example:
+              book_id: 7
+              loaned_to: Marta
+              due_date: "2026-02-15"
+              notes: Devolver en la reunión del club.
+      responses:
+        "201":
+          description: Préstamo registrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - loan
+                properties:
+                  message:
+                    type: string
+                    const: Préstamo registrado
+                  loan:
+                    $ref: "#/components/schemas/Prestamo"
+              example:
+                message: Préstamo registrado
+                loan:
+                  id: 3
+                  user_id: 2
+                  book_id: 7
+                  loaned_to: Marta
+                  loaned_at: "2026-02-01T00:00:00.000Z"
+                  due_date: "2026-02-15"
+                  returned_at: null
+                  notes: Devolver en la reunión del club.
+                  state: active
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/loans/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IdPrestamo"
+    put:
+      tags:
+        - Préstamos
+      operationId: updateLoan
+      summary: Editar un préstamo (por ejemplo, extender el vencimiento)
+      description: |
+        Actualización parcial de `loaned_to`, `due_date` y `notes`. El body
+        debe incluir al menos un campo. Un préstamo inexistente o ajeno
+        responde `404`; uno ya devuelto responde `409` porque su historial no
+        se reescribe. Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrestamoActualizar"
+            example:
+              due_date: "2026-03-01"
+      responses:
+        "200":
+          description: Préstamo actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - loan
+                properties:
+                  message:
+                    type: string
+                    const: Préstamo actualizado
+                  loan:
+                    $ref: "#/components/schemas/Prestamo"
+              example:
+                message: Préstamo actualizado
+                loan:
+                  id: 3
+                  user_id: 2
+                  book_id: 7
+                  loaned_to: Marta
+                  loaned_at: "2026-02-01T00:00:00.000Z"
+                  due_date: "2026-03-01"
+                  returned_at: null
+                  notes: ""
+                  state: active
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "409":
+          description: El préstamo ya fue devuelto y no se puede editar.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              example:
+                error: El préstamo ya fue devuelto
+                requestId: null
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
+  /api/loans/{id}/return:
+    parameters:
+      - $ref: "#/components/parameters/IdPrestamo"
+    put:
+      tags:
+        - Préstamos
+      operationId: returnLoan
+      summary: Marcar un préstamo como devuelto
+      description: |
+        Guarda `returned_at` con la fecha y hora actuales, o con la fecha
+        enviada en el body para registrar una devolución pasada. Un préstamo
+        inexistente o ajeno responde `404`; uno ya devuelto responde `409`.
+        Requiere token CSRF.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrestamoDevolucion"
+            example:
+              returned_at: "2026-02-20"
+      responses:
+        "200":
+          description: Préstamo devuelto.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - message
+                  - loan
+                properties:
+                  message:
+                    type: string
+                    const: Préstamo devuelto
+                  loan:
+                    $ref: "#/components/schemas/Prestamo"
+              example:
+                message: Préstamo devuelto
+                loan:
+                  id: 3
+                  user_id: 2
+                  book_id: 7
+                  loaned_to: Marta
+                  loaned_at: "2026-02-01T00:00:00.000Z"
+                  due_date: "2026-02-15"
+                  returned_at: "2026-02-20T00:00:00.000Z"
+                  notes: ""
+                  state: returned
+        "400":
+          $ref: "#/components/responses/Validacion"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/CsrfInvalido"
+        "404":
+          $ref: "#/components/responses/NoEncontrado"
+        "409":
+          description: El préstamo ya había sido devuelto.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaError"
+              example:
+                error: El préstamo ya fue devuelto
+                requestId: null
+        "429":
+          $ref: "#/components/responses/DemasiadasPeticiones"
+        "500":
+          $ref: "#/components/responses/ErrorInterno"
+
   /api/users:
     get:
       tags:
@@ -1557,6 +2151,47 @@ components:
         format: int64
         minimum: 1
       example: 3
+    IdWishlist:
+      name: id
+      in: path
+      required: true
+      description: Identificador entero positivo del ítem de la lista de deseos.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 12
+    IdPrestamo:
+      name: id
+      in: path
+      required: true
+      description: Identificador entero positivo del préstamo.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 3
+    EstadoPrestamo:
+      name: state
+      in: query
+      required: false
+      description: |
+        Filtra por estado del préstamo. `active` incluye lo que sigue sin
+        devolverse (también lo vencido), `overdue` solo lo vencido y
+        `returned` lo ya devuelto.
+      schema:
+        $ref: "#/components/schemas/EstadoPrestamo"
+      example: active
+    LibroPrestamo:
+      name: book_id
+      in: query
+      required: false
+      description: Filtra el historial de préstamos de un libro concreto del usuario.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 7
   schemas:
     Rol:
       type: string
@@ -1575,6 +2210,17 @@ components:
         - leido
         - abandonado
       example: leyendo
+    EstadoPrestamo:
+      type: string
+      description: |
+        Estado calculado de un préstamo: `active` sigue prestado y aún no
+        venció, `overdue` sigue prestado con el vencimiento pasado y
+        `returned` ya volvió.
+      enum:
+        - active
+        - returned
+        - overdue
+      example: active
     Genero:
       type: string
       description: Género literario del catálogo de la interfaz.
@@ -1831,12 +2477,16 @@ components:
           example: "2026-01-20T18:30:00.000Z"
     UsuarioSesion:
       type: object
-      description: Usuario tal como se guarda en la sesión y se devuelve al autenticarse.
+      description: |
+        Usuario tal como se guarda en la sesión y se devuelve al autenticarse.
+        Incluye `created_at` para que el perfil pueda mostrar «Miembro desde».
       required:
         - id
         - name
         - email
         - role
+        - avatar_url
+        - created_at
       properties:
         id:
           type: integer
@@ -1854,6 +2504,16 @@ components:
           example: ana.lectora@example.com
         role:
           $ref: "#/components/schemas/Rol"
+        avatar_url:
+          type: string
+          maxLength: 500
+          description: URL http(s) del avatar o cadena vacía.
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          description: Fecha de alta de la cuenta.
+          example: "2026-01-10T09:30:00.000Z"
     Usuario:
       type: object
       description: Cuenta completa que devuelven el perfil y el listado de administración.
@@ -1935,6 +2595,168 @@ components:
             usarse para calcular totales.
           items:
             $ref: "#/components/schemas/LibroConPropietario"
+    PaginaWishlist:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemWishlist"
+        meta:
+          $ref: "#/components/schemas/MetaPaginacion"
+    Prestamo:
+      type: object
+      description: |
+        Préstamo de un libro tal como lo devuelven el alta, la edición y la
+        devolución. `state` se calcula en la consulta contra `CURRENT_DATE`.
+      required:
+        - id
+        - user_id
+        - book_id
+        - loaned_to
+        - loaned_at
+        - due_date
+        - returned_at
+        - notes
+        - state
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 3
+        user_id:
+          type: integer
+          format: int64
+          description: Dueño del libro; sale siempre de la sesión al crear.
+          example: 2
+        book_id:
+          type: integer
+          format: int64
+          description: Libro prestado; debe pertenecer al mismo usuario.
+          example: 7
+        loaned_to:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Nombre de la persona a la que se prestó el libro.
+          example: Marta
+        loaned_at:
+          type: string
+          format: date-time
+          description: Fecha y hora en que salió el libro.
+          example: "2026-02-01T00:00:00.000Z"
+        due_date:
+          type: string
+          format: date
+          description: Fecha de vencimiento en formato AAAA-MM-DD.
+          example: "2026-02-15"
+        returned_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: Fecha y hora de devolución; `null` mientras siga prestado.
+          example: null
+        notes:
+          type: string
+          maxLength: 2000
+          description: Nota personal; cadena vacía si no hay.
+          example: ""
+        state:
+          $ref: "#/components/schemas/EstadoPrestamo"
+    PrestamoConLibro:
+      allOf:
+        - $ref: "#/components/schemas/Prestamo"
+        - type: object
+          required:
+            - book_title
+            - book_author
+          properties:
+            book_title:
+              type: string
+              description: Título del libro prestado.
+              example: Cien años de soledad
+            book_author:
+              type: string
+              description: Autor o autora del libro prestado.
+              example: Gabriel García Márquez
+    PaginaPrestamos:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/PrestamoConLibro"
+        meta:
+          $ref: "#/components/schemas/MetaPaginacion"
+    PrestamoCrear:
+      type: object
+      required:
+        - book_id
+        - loaned_to
+        - due_date
+      properties:
+        book_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Libro propio que se presta.
+          example: 7
+        loaned_to:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Nombre de la persona a la que se presta.
+          example: Marta
+        loaned_at:
+          type: string
+          format: date
+          description: Fecha del préstamo; si falta se usa la fecha y hora actuales.
+          example: "2026-02-01"
+        due_date:
+          type: string
+          format: date
+          description: Fecha de vencimiento en formato AAAA-MM-DD.
+          example: "2026-02-15"
+        notes:
+          type: string
+          maxLength: 2000
+          default: ""
+          example: Devolver en la reunión del club.
+    PrestamoActualizar:
+      type: object
+      minProperties: 1
+      description: Subconjunto de los campos editables de un préstamo; al menos uno.
+      properties:
+        loaned_to:
+          type: string
+          minLength: 1
+          maxLength: 120
+          example: Marta Rivas
+        due_date:
+          type: string
+          format: date
+          description: Nuevo vencimiento en formato AAAA-MM-DD.
+          example: "2026-03-01"
+        notes:
+          type: string
+          maxLength: 2000
+          example: Extendido una semana.
+    PrestamoDevolucion:
+      type: object
+      description: Cuerpo opcional de la devolución.
+      properties:
+        returned_at:
+          type: string
+          format: date
+          description: Fecha de devolución; si falta se usa la fecha y hora actuales.
+          example: "2026-02-20"
     PaginaUsuarios:
       type: object
       required:
@@ -2000,6 +2822,32 @@ components:
           type: string
           minLength: 1
           example: lectura2026
+    PasswordActualizar:
+      type: object
+      description: |
+        Cambio de la contraseña propia. `newPassword` reutiliza la misma
+        política que el registro.
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          description: Contraseña actual de la cuenta.
+          example: lectura2026
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 72
+          pattern: "^(?=.*[A-Za-z])(?=.*[0-9]).+$"
+          description: Entre 8 y 72 caracteres, con al menos una letra y un número.
+          example: lecturaNueva2026
+        confirmPassword:
+          type: string
+          maxLength: 72
+          description: Opcional; si se envía debe coincidir con `newPassword`.
+          example: lecturaNueva2026
     PerfilActualizar:
       type: object
       minProperties: 1
@@ -2144,6 +2992,162 @@ components:
             Fecha de fin AAAA-MM-DD; null la limpia. Requiere un `started_at`
             existente y no puede ser anterior. No cambia `status`.
           example: null
+    ItemWishlist:
+      type: object
+      description: |
+        Ítem de la lista de deseos tal como lo devuelven el alta y la edición.
+        La prioridad va de 1 (más alta) a 5 (más baja). `bought_at` es null
+        mientras el ítem siga pendiente.
+      required:
+        - id
+        - user_id
+        - title
+        - author
+        - genre
+        - priority
+        - price
+        - notes
+        - book_id
+        - created_at
+        - bought_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 12
+        user_id:
+          type: integer
+          format: int64
+          description: Dueño del ítem; sale siempre de la sesión al crear.
+          example: 2
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: El nombre del mundo es Bosque
+        author:
+          type: string
+          maxLength: 255
+          description: Cadena vacía si no se conoce el autor.
+          example: Ursula K. Le Guin
+        genre:
+          description: Género opcional; null si no se indicó.
+          oneOf:
+            - $ref: "#/components/schemas/Genero"
+            - type: "null"
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Prioridad de compra; 1 es la más alta.
+          example: 1
+        price:
+          type: [number, "null"]
+          description: Precio estimado opcional; null si no se cargó.
+          example: 18990
+        notes:
+          type: string
+          maxLength: 2000
+          description: Nota personal; cadena vacía si no hay.
+          example: Edición de bolsillo recomendada por el club.
+        book_id:
+          type: [integer, "null"]
+          description: Libro del catálogo con el que se relaciona el deseo.
+          example: null
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-02-10T12:00:00.000Z"
+        bought_at:
+          type: [string, "null"]
+          format: date-time
+          description: Fecha de compra; null mientras siga pendiente.
+          example: null
+    WishlistItemCrear:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: El nombre del mundo es Bosque
+        author:
+          type: string
+          maxLength: 255
+          default: ""
+          example: Ursula K. Le Guin
+        genre:
+          description: Género opcional; debe pertenecer al catálogo de la API.
+          oneOf:
+            - $ref: "#/components/schemas/Genero"
+            - type: "null"
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 5
+          default: 3
+          description: Prioridad de compra; 1 es la más alta.
+          example: 1
+        price:
+          type: [number, "null"]
+          description: Precio estimado opcional.
+          example: 18990
+        notes:
+          type: string
+          maxLength: 2000
+          default: ""
+          example: Edición de bolsillo recomendada por el club.
+        book_id:
+          type: [integer, "null"]
+          description: |
+            Libro opcional del catálogo. Debe pertenecer al mismo usuario; si
+            no existe o es ajeno, responde `400`.
+          example: null
+    WishlistItemActualizar:
+      type: object
+      minProperties: 1
+      description: Subconjunto de los campos de un ítem; al menos uno.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: El nombre del mundo es Bosque
+        author:
+          type: string
+          maxLength: 255
+          example: Ursula K. Le Guin
+        genre:
+          description: Género opcional; null lo limpia.
+          oneOf:
+            - $ref: "#/components/schemas/Genero"
+            - type: "null"
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 2
+        price:
+          type: [number, "null"]
+          description: Precio estimado; null lo limpia.
+          example: 17990
+        notes:
+          type: string
+          maxLength: 2000
+          example: Lo vi en oferta.
+        book_id:
+          type: [integer, "null"]
+          description: Libro del catálogo; null desvincula. Debe ser propio.
+          example: null
+        bought_at:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            Fecha de compra ISO 8601 para marcar el ítem como comprado; null
+            lo vuelve a dejar pendiente.
+          example: "2026-02-15T18:30:00.000Z"
     RolActualizar:
       type: object
       required:
