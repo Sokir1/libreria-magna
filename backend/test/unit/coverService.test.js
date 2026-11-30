@@ -34,17 +34,23 @@ const WEBP = (() => {
 })();
 
 let pool;
+// Directorio temporal único (mkdtemp) que contiene a baseDir y a los
+// archivos "de fuera" usados por las pruebas de rutas: así ningún nombre
+// predecible se crea directamente en os.tmpdir().
+let dirTemporal;
 let baseDir;
 
 beforeEach(async () => {
   pool = crearFakePool();
   db.setPoolForTests(pool);
-  baseDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'lm-portadas-'));
+  dirTemporal = await fsp.mkdtemp(path.join(os.tmpdir(), 'lm-portadas-'));
+  baseDir = path.join(dirTemporal, 'portadas');
+  await fsp.mkdir(baseDir);
 });
 
 afterEach(async () => {
   db.resetPoolForTests();
-  await fsp.rm(baseDir, { recursive: true, force: true });
+  await fsp.rm(dirTemporal, { recursive: true, force: true });
 });
 
 // ------------------------------------------------------------
@@ -246,13 +252,13 @@ test('obtenerPortada devuelve null para libro ajeno, sin portada o archivo falta
 });
 
 test('obtenerPortada ignora una ruta corrupta sin leer fuera del directorio', async () => {
-  const secreto = path.join(os.tmpdir(), `lm-secreto-${process.pid}.txt`);
+  // El archivo vive en el directorio único padre, un nivel por encima de
+  // baseDir: si la validación fallara, se leería su contenido.
+  const secreto = path.join(dirTemporal, 'secreto.txt');
   await fsp.writeFile(secreto, 'no debe leerse');
 
-  pool.setNextResult([{ cover_path: '../' + path.basename(secreto) }]);
+  pool.setNextResult([{ cover_path: '../secreto.txt' }]);
   assert.equal(await coverService.obtenerPortada(5, { userId: 7, baseDir }), null);
-
-  await fsp.rm(secreto, { force: true });
 });
 
 // ------------------------------------------------------------
