@@ -114,8 +114,9 @@ Reglas:
 | Importación | body | arreglo JSON de hasta 100 libros, cada uno con las reglas de `POST /api/books`. |
 
 Catálogo de `genre`: `General`, `Ficción`, `No ficción`, `Fantasía`,
-`Ciencia ficción`, `Romance`, `Terror`, `Misterio`, `Historia`, `Biografía`,
-`Ciencia`, `Tecnología`, `Autoayuda`, `Poesía`, `Cómic`, `Otro`.
+`Ciencia ficción`, `Romance`, `Terror`, `Misterio`, `Historia`, `Filosofía`,
+`Ensayo`, `Biografía`, `Ciencia`, `Tecnología`, `Autoayuda`, `Poesía`,
+`Cómic`, `Otro`.
 
 En actualizaciones de libro todos los campos son opcionales, pero el body debe
 incluir al menos uno. Los campos no enviados conservan su valor.

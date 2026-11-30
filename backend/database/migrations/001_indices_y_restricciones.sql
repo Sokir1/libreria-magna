@@ -269,7 +269,7 @@ COMMENT ON COLUMN books.title IS
   'Título del libro; entre 1 y 300 caracteres y no puede ser solo espacios.';
 COMMENT ON COLUMN books.author IS 'Autor o autora del libro.';
 COMMENT ON COLUMN books.genre IS
-  'Género libre. La interfaz ofrece General, Ficción, No ficción, Fantasía, Ciencia ficción, Romance, Terror, Misterio, Historia, Biografía, Ciencia, Tecnología, Autoayuda, Poesía, Cómic y Otro.';
+  'Género libre. La interfaz ofrece General, Ficción, No ficción, Fantasía, Ciencia ficción, Romance, Terror, Misterio, Historia, Filosofía, Ensayo, Biografía, Ciencia, Tecnología, Autoayuda, Poesía, Cómic y Otro.';
 COMMENT ON COLUMN books.status IS 'Estado de lectura: por_leer, leyendo, leido o abandonado.';
 COMMENT ON COLUMN books.rating IS 'Valoración entera de 0 a 5; 0 significa sin calificar.';
 COMMENT ON COLUMN books.notes IS 'Nota personal breve; cadena vacía si no hay nota.';
