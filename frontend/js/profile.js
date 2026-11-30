@@ -113,6 +113,9 @@
     const boton = document.getElementById('btn-preferencias');
     const progreso = document.getElementById('meta-progreso');
     const progresoTexto = document.getElementById('meta-progreso-texto');
+    const terminadosAnioEl = document.getElementById('profile-terminados-anio');
+    const terminadosEtiqueta = document.getElementById('profile-terminados-etiqueta');
+    const comparacionEl = document.getElementById('profile-anio-comparacion');
     const correoEl = document.getElementById('user-email');
     const rolEl = document.getElementById('user-role');
     const avatarEl = document.getElementById('user-avatar');
@@ -132,6 +135,7 @@
     const botonPassword = document.getElementById('btn-password');
 
     let leidosActuales = 0;
+    let anioActual = new Date().getFullYear();
 
     function actualizarProgreso() {
       const objetivo = Number(meta?.value);
@@ -148,9 +152,9 @@
       const porcentaje = Math.round((Math.min(objetivo, leidosActuales) / objetivo) * 100);
       progreso.setAttribute(
         'aria-label',
-        `Avance de la meta de lectura: ${Math.min(objetivo, leidosActuales)} de ${objetivo} libros (${porcentaje} %).`
+        `Avance de la meta anual: ${Math.min(objetivo, leidosActuales)} de ${objetivo} libros terminados en ${anioActual} (${porcentaje} %).`
       );
-      progresoTexto.textContent = `${leidosActuales} de ${objetivo} libros leídos · ${porcentaje} %`;
+      progresoTexto.textContent = `${leidosActuales} de ${objetivo} libros terminados en ${anioActual} · ${porcentaje} %`;
     }
 
     function cargarPreferencias() {
@@ -500,14 +504,45 @@
         const respuesta = await api.get('/books/stats');
         const stats = respuesta?.stats || {};
         const byStatus = stats.byStatus || {};
-        leidosActuales = Number(byStatus.leido ?? stats.leidos) || 0;
+        const leidosHistoricos = Number(byStatus.leido ?? stats.leidos) || 0;
+        const temporal = stats.temporal || {};
+        const comparacion = temporal.yearComparison || null;
+
+        anioActual = Number(temporal.currentYear) || anioActual;
+        // La meta es anual: cuenta solo los libros con finished_at del año
+        // en curso, no el histórico de status = 'leido'.
+        leidosActuales = comparacion ? Number(comparacion.completedThisYear) || 0 : leidosHistoricos;
+
         document.getElementById('profile-total').textContent = String(
           Number(stats.totalBooks ?? stats.total) || 0
         );
-        document.getElementById('profile-leidos').textContent = String(leidosActuales);
+        document.getElementById('profile-leidos').textContent = String(leidosHistoricos);
         document.getElementById('profile-leyendo').textContent = String(
           Number(byStatus.leyendo ?? stats.leyendo) || 0
         );
+
+        if (terminadosAnioEl) {
+          terminadosAnioEl.textContent = comparacion
+            ? String(Number(comparacion.completedThisYear) || 0)
+            : '—';
+        }
+        if (terminadosEtiqueta) terminadosEtiqueta.textContent = `Terminados ${anioActual}`;
+
+        if (comparacionEl && comparacion) {
+          const anteriores = Number(comparacion.completedLastYear) || 0;
+          const delta = Number(comparacion.delta);
+          const diferencia = Number.isFinite(delta) ? delta : leidosActuales - anteriores;
+          const signo = diferencia > 0 ? `+${diferencia}` : String(diferencia);
+          const comparacionTexto =
+            diferencia === 0
+              ? `igual que ${anioActual - 1} (${anteriores})`
+              : `${signo} respecto a ${anioActual - 1} (${anteriores})`;
+          comparacionEl.textContent =
+            `${leidosActuales} ${leidosActuales === 1 ? 'terminado' : 'terminados'} en ${anioActual} · ` +
+            comparacionTexto;
+          comparacionEl.hidden = false;
+        }
+
         actualizarProgreso();
       } catch (error) {
         ui.mostrarAlerta(errorEl, error?.message || 'No se pudieron cargar tus estadísticas.');
