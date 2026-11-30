@@ -1785,6 +1785,33 @@ code {
   font-size: 0.68rem;
 }
 
+.campo__control--archivo {
+  padding: 0.5rem 0.6rem;
+  font-family: var(--fuente-ui);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.campo__control--archivo::file-selector-button {
+  margin-right: 0.7rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--color-borde-fuerte);
+  border-radius: var(--radio-1);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+  font-family: var(--fuente-ui);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.campo__control--archivo::file-selector-button:hover {
+  border-color: var(--color-acento);
+}
+
+#btn-quitar-portada {
+  margin-top: 0.55rem;
+}
+
 .campo__error {
   margin: 0;
   color: var(--color-peligro);
