@@ -1613,6 +1613,11 @@ components:
         - rating
         - notes
         - cover_url
+        - pages_total
+        - pages_read
+        - started_at
+        - finished_at
+        - progress_percent
         - created_at
         - updated_at
       properties:
@@ -1655,6 +1660,45 @@ components:
           maxLength: 500
           description: URL http(s) de la portada o cadena vacía.
           example: https://covers.example.com/cien-anos-de-soledad.jpg
+        pages_total:
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          description: Total de páginas de la edición; null si no se conoce.
+          example: 496
+        pages_read:
+          type: integer
+          minimum: 0
+          description: Páginas leídas hasta ahora; 0 si no hay avance registrado.
+          example: 128
+        started_at:
+          type:
+            - string
+            - "null"
+          format: date
+          description: Fecha de inicio de la lectura (AAAA-MM-DD); null si no se registró.
+          example: "2026-01-10"
+        finished_at:
+          type:
+            - string
+            - "null"
+          format: date
+          description: |-
+            Fecha de fin (AAAA-MM-DD); requiere `started_at` y no puede ser
+            anterior. Completarla no cambia `status`: el estado se elige a mano.
+          example: null
+        progress_percent:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: |-
+            Campo calculado (no se guarda): porcentaje entero de
+            `pages_read / pages_total`, acotado a 100. Es null si no hay
+            `pages_total`.
+          example: 26
         created_at:
           type: string
           format: date-time
@@ -2008,6 +2052,35 @@ components:
           default: ""
           description: URL http(s) de la portada o cadena vacía.
           example: https://covers.example.com/amor-tiempos-colera.jpg
+        pages_total:
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          description: Total de páginas; null o ausente si no se conoce.
+          example: 496
+        pages_read:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Páginas leídas; no puede superar `pages_total` si ambos vienen.
+          example: 128
+        started_at:
+          type:
+            - string
+            - "null"
+          format: date
+          description: Fecha de inicio AAAA-MM-DD; null o ausente si no se registró.
+          example: "2026-01-10"
+        finished_at:
+          type:
+            - string
+            - "null"
+          format: date
+          description: |-
+            Fecha de fin AAAA-MM-DD; requiere `started_at` y debe ser igual o
+            posterior. No cambia `status` automáticamente.
+          example: null
     LibroActualizar:
       type: object
       minProperties: 1
@@ -2041,6 +2114,36 @@ components:
           maxLength: 500
           description: URL http(s) de la portada o cadena vacía.
           example: https://covers.example.com/cien-anos-de-soledad.jpg
+        pages_total:
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          description: Total de páginas; null limpia el dato.
+          example: 496
+        pages_read:
+          type: integer
+          minimum: 0
+          description: |-
+            Páginas leídas. Si se envía sola, la restricción de PostgreSQL la
+            compara con el `pages_total` guardado y responde 400 si lo supera.
+          example: 128
+        started_at:
+          type:
+            - string
+            - "null"
+          format: date
+          description: Fecha de inicio AAAA-MM-DD; null la limpia.
+          example: "2026-01-10"
+        finished_at:
+          type:
+            - string
+            - "null"
+          format: date
+          description: |-
+            Fecha de fin AAAA-MM-DD; null la limpia. Requiere un `started_at`
+            existente y no puede ser anterior. No cambia `status`.
+          example: null
     RolActualizar:
       type: object
       required:

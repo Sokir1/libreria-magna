@@ -37,9 +37,63 @@ const COLUMNAS_EXPORTACION = Object.freeze([
 // exportar se antepone un apóstrofo para neutralizarlos (CSV injection).
 const PREFIJOS_FORMULA = Object.freeze(['=', '+', '-', '@', '\t', '\r']);
 
-const INSERT_LIBRO_SQL = `INSERT INTO books (title, author, genre, status, rating, notes, cover_url, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+const INSERT_LIBRO_SQL = `INSERT INTO books (
+      title, author, genre, status, rating, notes, cover_url,
+      pages_total, pages_read, started_at, finished_at, user_id
+    )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING *`;
+
+// Fechas DATE: pg puede devolver Date (medianoche local) o string. La
+// API siempre expone AAAA-MM-DD para que el día no se corra con la zona
+// horaria ni con JSON.stringify. pg-mem entrega medianoche UTC; el
+// driver real de PostgreSQL entrega medianoche local, así que se usa el
+// componente que corresponda para no desplazar el día.
+function fechaISO(fecha) {
+  if (fecha === null || fecha === undefined) return null;
+  if (fecha instanceof Date) {
+    if (Number.isNaN(fecha.getTime())) return null;
+
+    const medianocheUTC =
+      fecha.getUTCHours() === 0 &&
+      fecha.getUTCMinutes() === 0 &&
+      fecha.getUTCSeconds() === 0 &&
+      fecha.getUTCMilliseconds() === 0;
+    if (medianocheUTC) return fecha.toISOString().slice(0, 10);
+
+    const anio = fecha.getFullYear();
+    const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+    const dia = String(fecha.getDate()).padStart(2, '0');
+    return `${anio}-${mes}-${dia}`;
+  }
+  const texto = String(fecha);
+  return /^\d{4}-\d{2}-\d{2}/.test(texto) ? texto.slice(0, 10) : texto;
+}
+
+/**
+ * Porcentaje entero de avance (0–100). Devuelve null si el libro no
+ * declara páginas totales, porque no hay denominador con el que
+ * calcularlo. Es un campo derivado: no se guarda en la base.
+ */
+function calcularProgreso(pagesRead, pagesTotal) {
+  const total = Number(pagesTotal);
+  if (!Number.isFinite(total) || total <= 0) return null;
+
+  const leidas = Number(pagesRead);
+  const acotadas = Number.isFinite(leidas) ? Math.min(Math.max(leidas, 0), total) : 0;
+  return Math.round((acotadas / total) * 100);
+}
+
+/** Agrega a una fila de books el porcentaje calculado y fechas ISO. */
+function conProgreso(fila) {
+  if (!fila) return fila;
+  return {
+    ...fila,
+    started_at: fechaISO(fila.started_at),
+    finished_at: fechaISO(fila.finished_at),
+    progress_percent: calcularProgreso(fila.pages_read, fila.pages_total),
+  };
+}
 
 function construirFiltros({ userId, q, status }) {
   const condiciones = [];
@@ -106,7 +160,7 @@ async function getBooks({
   );
 
   return {
-    rows: filasResultado.rows,
+    rows: filasResultado.rows.map(conProgreso),
     total: totalResultado.rows[0].total,
     page: pagina,
     limit: tamano,
@@ -125,7 +179,7 @@ async function getBookById(id, { userId = null, isAdmin = false } = {}) {
       WHERE b.id = $1 AND ($2::boolean OR b.user_id = $3::integer)`,
     [id, Boolean(isAdmin), userId]
   );
-  return resultado.rows[0] || null;
+  return conProgreso(resultado.rows[0] || null);
 }
 
 /** Parámetros del INSERT compartidos por el alta y la importación masiva. */
@@ -138,6 +192,10 @@ function parametrosLibro(libro, userId) {
     libro.rating ?? 0,
     libro.notes ?? '',
     libro.cover_url ?? '',
+    libro.pages_total ?? null,
+    libro.pages_read ?? 0,
+    libro.started_at ?? null,
+    libro.finished_at ?? null,
     userId,
   ];
 }
@@ -150,7 +208,7 @@ async function insertarLibro(cliente, libro, userId) {
 
 async function createBook(libro) {
   const { userId, ...datos } = libro;
-  return insertarLibro(getPool(), datos, userId);
+  return conProgreso(await insertarLibro(getPool(), datos, userId));
 }
 
 /**
@@ -161,7 +219,19 @@ async function updateBook(id, { userId = null, isAdmin = false, datos = {} } = {
   const asignaciones = [];
   const valores = [];
 
-  for (const campo of ['title', 'author', 'genre', 'status', 'rating', 'notes', 'cover_url']) {
+  for (const campo of [
+    'title',
+    'author',
+    'genre',
+    'status',
+    'rating',
+    'notes',
+    'cover_url',
+    'pages_total',
+    'pages_read',
+    'started_at',
+    'finished_at',
+  ]) {
     if (datos[campo] !== undefined) {
       valores.push(datos[campo]);
       asignaciones.push(`${campo} = $${valores.length}`);
@@ -184,7 +254,7 @@ async function updateBook(id, { userId = null, isAdmin = false, datos = {} } = {
       RETURNING *`,
     valores
   );
-  return resultado.rows[0] || null;
+  return conProgreso(resultado.rows[0] || null);
 }
 
 /** Elimina el libro solo si es del usuario (o si es admin). null → 404. */
@@ -277,13 +347,16 @@ async function getStats(userId) {
 /** Libros del usuario listos para exportar, sin paginación. */
 async function getBooksForExport(userId) {
   const resultado = await getPool().query(
-    `SELECT ${COLUMNAS_EXPORTACION.join(', ')}
+    `SELECT ${COLUMNAS_EXPORTACION.join(', ')},
+            pages_total, pages_read, started_at, finished_at
        FROM books
       WHERE user_id = $1
       ORDER BY updated_at DESC, id DESC`,
     [userId]
   );
-  return resultado.rows;
+  // El CSV conserva su cabecera histórica; el JSON suma el progreso y las
+  // fechas ya normalizadas.
+  return resultado.rows.map(conProgreso);
 }
 
 /**
@@ -325,7 +398,7 @@ async function importBooks(userId, libros) {
       insertados.push(await insertarLibro(cliente, libro, userId));
     }
     await cliente.query('COMMIT');
-    return { importedCount: insertados.length, books: insertados };
+    return { importedCount: insertados.length, books: insertados.map(conProgreso) };
   } catch (error) {
     try {
       await cliente.query('ROLLBACK');
