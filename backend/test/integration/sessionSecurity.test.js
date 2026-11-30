@@ -23,6 +23,7 @@ const {
 } = require('../support/db');
 const app = require('../../app');
 const poolApp = require('../../config/db');
+const authService = require('../../services/authService');
 const { crearCliente } = require('../support/cliente');
 
 const skip = motivoSkip;
@@ -102,10 +103,7 @@ test('cambiar la contraseña revoca las demás sesiones del usuario', { skip }, 
   assert.equal((await clienteB.get('/api/books')).status, 401);
 
   // En la tabla queda solo la sesión regenerada de esta petición.
-  const { rows: sesionesA } = await consulta(
-    'SELECT id FROM users WHERE email = $1',
-    [email]
-  );
+  const { rows: sesionesA } = await consulta('SELECT id FROM users WHERE email = $1', [email]);
   const { rows: sesionesPropias } = await consulta(
     `SELECT count(*)::int AS total FROM "session" WHERE sess->'user'->>'id' = $1`,
     [String(sesionesA[0].id)]
@@ -163,22 +161,58 @@ test('dos degradaciones concurrentes no dejan la aplicación sin admins', { skip
   assert.equal((await clienteA.iniciarSesion(emailA, passwordPorDefecto)).status, 200);
   assert.equal((await clienteB.iniciarSesion(emailB, passwordPorDefecto)).status, 200);
 
-  // Se degradan mutuamente en paralelo: el guard bloquea las filas de admin
-  // en orden fijo, así que una transacción termina y la otra ve el conteo 1.
+  // Se degradan mutuamente en paralelo. El perdedor de la carrera puede ser
+  // rechazado por `requireAdmin` con 403 si su rol ya se degradó cuando su
+  // petición revalida la sesión (middleware/auth.js), o alcanzar el guard y
+  // recibir 409 si llegó a pasar el middleware. Los dos desenlaces son
+  // seguros: lo que nunca puede pasar es quedar sin administradores.
   const [respuestaA, respuestaB] = await Promise.all([
     clienteA.put(`/api/users/${adminB.id}/role`, { role: 'user' }),
     clienteB.put(`/api/users/${adminA.id}/role`, { role: 'user' }),
   ]);
+  const estados = [respuestaA.status, respuestaB.status].sort();
 
-  assert.deepEqual(
-    [respuestaA.status, respuestaB.status].sort(),
-    [200, 409],
-    `respuestas: ${respuestaA.status}/${respuestaB.status}`
+  assert.equal(estados[0], 200, `respuestas: ${respuestaA.status}/${respuestaB.status}`);
+  assert.ok(
+    estados[1] === 403 || estados[1] === 409,
+    `el perdedor debe ser 403 (rol ya degradado) o 409 (guard); respuestas: ${respuestaA.status}/${respuestaB.status}`
   );
 
   const { rows } = await consulta("SELECT count(*)::int AS total FROM users WHERE role = 'admin'");
   assert.equal(rows[0].total, 1, 'debe quedar exactamente un administrador');
+
+  // Solo una de las dos degradaciones se aplicó: la otra no dejó rastro.
+  const { rows: cambios } = await consulta(
+    "SELECT count(*)::int AS total FROM audit_logs WHERE action = 'USER_ROLE_CHANGED'"
+  );
+  assert.equal(cambios[0].total, 1, 'solo debe aplicarse una degradación');
 });
+
+test(
+  'el guard de último admin serializa dos bajas concurrentes contra PostgreSQL real',
+  { skip },
+  async () => {
+    const adminA = await crearUsuario({ email: emailUnico('guard-a'), role: 'admin' });
+    const adminB = await crearUsuario({ email: emailUnico('guard-b'), role: 'admin' });
+
+    // Se llama al servicio sin pasar por HTTP: así las dos transacciones compiten
+    // de verdad por el `ORDER BY id FOR UPDATE` del guard. Por HTTP, `requireAdmin`
+    // puede rechazar con 403 al actor ya degradado antes de llegar al guard.
+    const resultados = await Promise.all([
+      authService.cambiarRolConGuarda(adminA.id, 'user'),
+      authService.cambiarRolConGuarda(adminB.id, 'user'),
+    ]);
+
+    assert.deepEqual(
+      resultados.map((resultado) => resultado.guardado).sort(),
+      [false, true],
+      'una transacción gana y la otra se revierte'
+    );
+
+    const { rows } = await consulta("SELECT count(*)::int AS total FROM users WHERE role = 'admin'");
+    assert.equal(rows[0].total, 1, 'debe quedar exactamente un administrador');
+  }
+);
 
 test('un rol degradado se rechaza de inmediato sin volver a iniciar sesión', { skip }, async () => {
   const email = emailUnico('degradado');
