@@ -55,8 +55,9 @@ app.use(requestLogger);
 // antes de las rutas para observar también 404 y respuestas de error.
 app.use(middlewareDeMetricas);
 
-// Documentación antes del límite global: la UI y sus recursos estáticos no
-// consumen el cupo de 300 peticiones cada 15 minutos.
+// Documentación montada antes del límite global: swagger-ui-express sirve su
+// UI y sus recursos desde /api/docs, así que quedan exentos del cupo de 300
+// peticiones cada 15 minutos por el orden de montaje, no por un predicado.
 app.use('/api', docsRoutes);
 
 // ---------- 3. Límite global ----------
