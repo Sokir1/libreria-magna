@@ -58,6 +58,32 @@
         <p class="texto-suave" id="usuarios-contador" role="status" aria-live="polite">Cargando usuarios…</p>
       </header>
 
+      <div class="admin-filtros" role="search" aria-label="Buscar y filtrar usuarios">
+        <div class="buscador__control">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false">
+            <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+          </svg>
+          <input
+            class="campo__control"
+            type="search"
+            id="admin-usuarios-busqueda"
+            name="q"
+            placeholder="Nombre o correo…"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Buscar usuarios por nombre o correo"
+            aria-describedby="admin-usuarios-ayuda">
+        </div>
+        <label class="admin-filtros__etiqueta" for="admin-usuarios-rol">Rol</label>
+        <select class="campo__control campo__control--compacto" id="admin-usuarios-rol" name="role" aria-label="Filtrar usuarios por rol">
+          <option value="">Todos</option>
+          <option value="admin">Administrador</option>
+          <option value="user">Usuario</option>
+          <option value="visitante">Visitante</option>
+        </select>
+      </div>
+      <p class="campo__ayuda" id="admin-usuarios-ayuda">La búsqueda y el filtro se aplican en el servidor; la tabla muestra una página a la vez.</p>
+
       <div class="tabla__contenedor" tabindex="0" role="region" aria-label="Tabla de usuarios, desplazable horizontalmente">
         <table class="tabla">
           <caption class="sr-only">Usuarios registrados en Librería Magna y sus acciones de administración</caption>
