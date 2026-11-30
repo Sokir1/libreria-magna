@@ -14,6 +14,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const { requireAuth, requireAdmin } = require('../../middleware/auth');
+const { emitirTokenCsrf } = require('../../middleware/csrf');
 const { validate, validateBody, validateQuery, validateParams } = require('../../middleware/validate');
 const { sinCupoGlobal, skipDeLimitador } = require('../../middleware/rateLimit');
 const { libroCrear, perfilActualizar, consultaListado, idParams } = require('../../schemas');
@@ -40,6 +41,16 @@ function crearRes() {
     statusCode: null,
     cuerpo: null,
     headersSent: false,
+    headers: {},
+    cookies: [],
+    set(nombre, valor) {
+      res.headers[nombre] = valor;
+      return res;
+    },
+    cookie(nombre, valor, opciones) {
+      res.cookies.push({ nombre, valor, opciones });
+      return res;
+    },
     status(codigo) {
       res.statusCode = codigo;
       return res;
@@ -553,4 +564,65 @@ test('en producción un 500 no filtra stack ni mensaje interno', () => {
   assert.ok(!JSON.stringify(cuerpo).includes('secreto interno'));
   assert.ok(!JSON.stringify(cuerpo).includes('/srv/'));
   assert.equal('stack' in cuerpo, false);
+});
+
+// ------------------------------------------------------------
+// CSRF: emisión del token y binding a la sesión
+// ------------------------------------------------------------
+test('el token CSRF anónimo no se persiste en la sesión', () => {
+  for (const req of [{ cookies: {}, session: {} }, { cookies: {} }]) {
+    const res = crearRes();
+    emitirTokenCsrf(req, res);
+
+    assert.equal(typeof res.cuerpo.csrfToken, 'string');
+    assert.ok(res.cuerpo.csrfToken.length > 0);
+    assert.ok(!req.session || req.session.csrfToken === undefined);
+    assert.equal(res.headers['Cache-Control'], 'no-store');
+
+    const cookie = res.cookies.find(({ nombre }) => nombre === 'lm.csrf');
+    assert.ok(cookie, 'debe emitir la cookie lm.csrf');
+    assert.equal(typeof cookie.valor, 'string');
+    assert.ok(cookie.valor.length > 0);
+    assert.equal(cookie.opciones.httpOnly, true);
+  }
+});
+
+test('el token CSRF queda atado a una sesión autenticada', () => {
+  const req = { cookies: {}, session: { user: { id: 1 } } };
+  const res = crearRes();
+  emitirTokenCsrf(req, res);
+
+  assert.equal(typeof res.cuerpo.csrfToken, 'string');
+  assert.equal(req.session.csrfToken, res.cuerpo.csrfToken);
+});
+
+test('el guard CSRF rechaza un token de otra sesión', () => {
+  const hijo = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      `
+        const { csrfProtection } = require('./middleware/csrf');
+        const req = {
+          method: 'POST',
+          path: '/api/books',
+          session: { user: { id: 1 }, csrfToken: 'propio' },
+          headers: { 'x-csrf-token': 'ajeno' },
+        };
+        let salida;
+        csrfProtection(req, {}, (error) => {
+          salida = { status: error.status, code: error.code };
+        });
+        process.stdout.write(JSON.stringify(salida));
+      `,
+    ],
+    {
+      cwd: path.resolve(__dirname, '..', '..'),
+      env: { ...process.env, NODE_ENV: 'development', NODE_TEST_CONTEXT: '' },
+      encoding: 'utf8',
+    }
+  );
+
+  assert.equal(hijo.status, 0, hijo.stderr);
+  assert.deepEqual(JSON.parse(hijo.stdout), { status: 403, code: 'EBADCSRFTOKEN' });
 });

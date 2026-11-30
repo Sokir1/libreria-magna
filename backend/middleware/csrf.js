@@ -57,10 +57,12 @@ function emitirTokenCsrf(req, res) {
   }
 
   // Defensa en profundidad: además del double-submit de csrf-csrf, el token
-  // queda atado a la sesión. El guard compara ambos valores cuando la sesión
-  // ya emitió un token; si aún no lo hizo (por ejemplo, tras regenerar la
-  // sesión al iniciar sesión), csrf-csrf sigue validando la cookie firmada.
-  if (req.session) req.session.csrfToken = csrfToken;
+  // queda atado a la sesión autenticada para que el guard compare cabecera y
+  // sesión. Los anónimos no lo persisten: el double-submit firmado ya los
+  // cubre y escribir `req.session` con `saveUninitialized: false` crea una
+  // fila por GET anónimo. Si la sesión no tiene token (por ejemplo, tras
+  // regenerarla al iniciar sesión), csrf-csrf sigue validando la cookie.
+  if (req.session && req.session.user) req.session.csrfToken = csrfToken;
 
   res.set('Cache-Control', 'no-store');
   res.json({ csrfToken });
