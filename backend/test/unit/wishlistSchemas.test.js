@@ -27,7 +27,7 @@ test('wishlistItemCrear exige título y un género del catálogo', () => {
   assert.throws(() => wishlistItemCrear.parse({ title: '   ' }), /El título es obligatorio/);
   assert.throws(() => wishlistItemCrear.parse({ title: 'x'.repeat(301) }), /300 caracteres/);
   assert.throws(
-    () => wishlistItemCrear.parse({ title: 'Dune', genre: 'Filosofía' }),
+    () => wishlistItemCrear.parse({ title: 'Dune', genre: 'GeneroFueraDeCatalogo' }),
     /El género debe ser uno de/
   );
 

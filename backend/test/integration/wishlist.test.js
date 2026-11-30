@@ -153,7 +153,10 @@ test('wishlist valida body y query con zod', { skip }, async () => {
   assert.equal(sinTitulo.status, 400);
   assert.equal(sinTitulo.body.error, 'Datos inválidos');
 
-  const generoInvalido = await cliente.post('/api/wishlist', { title: 'Dune', genre: 'Filosofía' });
+  const generoInvalido = await cliente.post('/api/wishlist', {
+    title: 'Dune',
+    genre: 'GeneroFueraDeCatalogo',
+  });
   assert.equal(generoInvalido.status, 400);
 
   const prioridadInvalida = await cliente.post('/api/wishlist', { title: 'Dune', priority: 6 });
