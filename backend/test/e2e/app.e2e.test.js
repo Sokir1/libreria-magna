@@ -81,7 +81,12 @@ async function consultarConPuente(sql, params = []) {
 
 /** Calcula las estadísticas que en PostgreSQL resuelve getStats con FILTER. */
 async function estadisticasDelUsuario(userId) {
-  const { rows } = await poolMemoria.query('SELECT status, rating FROM books WHERE user_id = $1', [userId]);
+  const { rows } = await poolMemoria.query(
+    `SELECT status, rating, genre, pages_read, started_at, finished_at, updated_at
+       FROM books
+      WHERE user_id = $1`,
+    [userId]
+  );
 
   const contar = (estado) => rows.filter((fila) => fila.status === estado).length;
   const calificados = rows.filter((fila) => Number(fila.rating) > 0);
@@ -89,6 +94,79 @@ async function estadisticasDelUsuario(userId) {
     calificados.length === 0
       ? 0
       : calificados.reduce((suma, fila) => suma + Number(fila.rating), 0) / calificados.length;
+
+  // El año en curso se calcula igual que EXTRACT(YEAR FROM CURRENT_DATE).
+  const anioActual = new Date().getFullYear();
+  const anioAnterior = anioActual - 1;
+  const terminados = rows.filter((fila) => fila.finished_at !== null && fila.finished_at !== undefined);
+  const anioDe = (valor) => Number(fechaComoISO(valor).slice(0, 4)) || 0;
+  const terminadosEsteAnio = terminados.filter((fila) => anioDe(fila.finished_at) === anioActual);
+  const terminadosAnioAnterior = terminados.filter((fila) => anioDe(fila.finished_at) === anioAnterior);
+
+  const agrupar = (filas, clave, valor) => {
+    const mapa = new Map();
+    for (const fila of filas) {
+      const grupo = clave(fila);
+      mapa.set(grupo, (mapa.get(grupo) || 0) + valor(fila));
+    }
+    return mapa;
+  };
+
+  const completadosPorAnio = [
+    ...agrupar(
+      terminados,
+      (fila) => anioDe(fila.finished_at),
+      () => 1
+    ).entries(),
+  ]
+    .map(([year, count]) => ({ year, count }))
+    .sort((a, b) => b.year - a.year);
+  const completadosPorMes = [
+    ...agrupar(
+      terminadosEsteAnio,
+      (fila) => Number(fechaComoISO(fila.finished_at).slice(5, 7)) || 0,
+      () => 1
+    ).entries(),
+  ]
+    .map(([month, count]) => ({ month, count }))
+    .sort((a, b) => a.month - b.month);
+
+  const paginasPorAnio = [
+    ...agrupar(
+      terminados,
+      (fila) => anioDe(fila.finished_at),
+      (fila) => Number(fila.pages_read) || 0
+    ).entries(),
+  ]
+    .map(([year, pages]) => ({ year, pages }))
+    .sort((a, b) => b.year - a.year);
+
+  const porGenero = new Map();
+  for (const fila of calificados) {
+    const genero = fila.genre;
+    const actual = porGenero.get(genero) || { suma: 0, count: 0 };
+    actual.suma += Number(fila.rating);
+    actual.count += 1;
+    porGenero.set(genero, actual);
+  }
+  const averageRatingByGenre = [...porGenero.entries()]
+    .map(([genre, datos]) => ({
+      genre,
+      average_rating: Number((datos.suma / datos.count).toFixed(1)),
+      count: datos.count,
+    }))
+    .sort(
+      (a, b) => b.average_rating - a.average_rating || b.count - a.count || a.genre.localeCompare(b.genre)
+    );
+
+  const dias = new Set();
+  for (const fila of terminados) dias.add(fechaComoISO(fila.finished_at));
+  for (const fila of rows) {
+    if (Number(fila.pages_read) > 0) dias.add(fechaComoISO(fila.updated_at));
+  }
+  const activityDays = [...dias].filter(Boolean).sort().reverse();
+
+  const sumarPaginas = (filas) => filas.reduce((suma, fila) => suma + Number(fila.pages_read || 0), 0);
 
   return {
     rows: [
@@ -99,6 +177,17 @@ async function estadisticasDelUsuario(userId) {
         por_leer: contar('por_leer'),
         abandonados: contar('abandonado'),
         promedio_rating: promedio.toFixed(1),
+        current_year: anioActual,
+        completed_this_year: terminadosEsteAnio.length,
+        completed_last_year: terminadosAnioAnterior.length,
+        pages_read_total: sumarPaginas(rows),
+        pages_read_this_year: sumarPaginas(terminadosEsteAnio),
+        pages_read_last_year: sumarPaginas(terminadosAnioAnterior),
+        completed_by_year: completadosPorAnio,
+        completed_by_month: completadosPorMes,
+        average_rating_by_genre: averageRatingByGenre,
+        pages_read_by_year: paginasPorAnio,
+        activity_days: activityDays,
       },
     ],
     rowCount: 1,
@@ -940,6 +1029,34 @@ test(
       password: 'OtraClave123',
     });
     const NUEVA_PASSWORD = 'ClaveNueva456';
+    const anioActual = new Date().getFullYear();
+
+    // Histórico de dos años: la meta anual debe contar solo el terminado
+    // este año aunque byStatus.leido sume los dos.
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Terminado este año',
+      author: 'Autora Anual',
+      genre: 'Ficción',
+      status: 'leido',
+      rating: 5,
+      pagesTotal: 100,
+      pagesRead: 100,
+      startedAt: `${anioActual}-01-01`,
+      finishedAt: `${anioActual}-02-01`,
+    });
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Terminado el año pasado',
+      author: 'Autora Previa',
+      genre: 'Historia',
+      status: 'leido',
+      rating: 3,
+      pagesTotal: 80,
+      pagesRead: 80,
+      startedAt: `${anioActual - 1}-04-01`,
+      finishedAt: `${anioActual - 1}-05-01`,
+    });
 
     const contexto = await crearContexto();
     t.after(() => contexto.close());
@@ -959,6 +1076,30 @@ test(
     const desde = page.locator('#user-since');
     await desde.waitFor({ state: 'visible', timeout: 20000 });
     assert.match(await desde.innerText(), /^Miembro desde /);
+
+    // ---------- Estadísticas anuales en el perfil ----------
+    await page.waitForFunction(
+      () => document.getElementById('profile-terminados-anio')?.textContent === '1',
+      undefined,
+      { timeout: 20000 }
+    );
+    assert.match(
+      await page.locator('#profile-terminados-etiqueta').innerText(),
+      new RegExp(`^Terminados ${anioActual}$`, 'i')
+    );
+    assert.match(
+      await page.locator('#profile-anio-comparacion').innerText(),
+      new RegExp(`1 terminado en ${anioActual} · igual que ${anioActual - 1} \\(1\\)`)
+    );
+
+    // La meta anual usa los terminados del año en curso, no el histórico.
+    await page.fill('#meta-lectura', '10');
+    await page.click('#btn-preferencias');
+    await page.locator('.toast__texto', { hasText: 'Preferencias guardadas.' }).waitFor({ timeout: 20000 });
+    assert.match(
+      await page.locator('#meta-progreso-texto').innerText(),
+      new RegExp(`1 de 10 libros terminados en ${anioActual} · 10 %`)
+    );
 
     // ---------- Edición de perfil (PUT /api/auth/profile) ----------
     assert.equal(await page.inputValue('#profile-name'), 'Lectora Perfil');
@@ -1046,5 +1187,105 @@ test(
     assert.equal(await bcrypt.compare(usuario.password, hashNuevo[0].password), false);
 
     assertSinErroresDePagina(diagnostico, 'perfil y cambio de contraseña');
+  }
+);
+
+test(
+  '8. el dashboard compara los terminados de este año con el anterior y muestra páginas y género',
+  { timeout: 120000 },
+  async (t) => {
+    const usuario = await crearUsuarioE2E({ email: 'anual.e2e@example.com', name: 'Lectora Anual' });
+    const anioActual = new Date().getFullYear();
+    const anioAnterior = anioActual - 1;
+
+    // Dos libros terminados en el año en curso, uno el año pasado y uno en
+    // curso todavía sin fecha de fin: la comparación debe ignorar este último.
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Ficción de este año',
+      author: 'Autora Actual',
+      genre: 'Ficción',
+      status: 'leido',
+      rating: 5,
+      pagesTotal: 300,
+      pagesRead: 300,
+      startedAt: `${anioActual}-01-05`,
+      finishedAt: `${anioActual}-03-15`,
+    });
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Otra ficción de este año',
+      author: 'Autor Actual',
+      genre: 'Ficción',
+      status: 'leido',
+      rating: 4,
+      pagesTotal: 200,
+      pagesRead: 200,
+      startedAt: `${anioActual}-06-01`,
+      finishedAt: `${anioActual}-07-10`,
+    });
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Historia del año anterior',
+      author: 'Autora Previa',
+      genre: 'Historia',
+      status: 'leido',
+      rating: 3,
+      pagesTotal: 150,
+      pagesRead: 150,
+      startedAt: `${anioAnterior}-09-01`,
+      finishedAt: `${anioAnterior}-11-20`,
+    });
+    await crearLibroE2E({
+      userId: usuario.id,
+      title: 'Lectura en curso',
+      author: 'Autor En Curso',
+      genre: 'Poesía',
+      status: 'leyendo',
+      rating: 0,
+      pagesTotal: 100,
+      pagesRead: 50,
+      startedAt: `${anioActual}-08-01`,
+    });
+
+    const contexto = await crearContexto();
+    t.after(() => contexto.close());
+    const page = await contexto.newPage();
+    const diagnostico = vigilarPagina(page);
+
+    await iniciarSesion(page, usuario.email, usuario.password);
+    await page.waitForSelector('#temporal-section:not([hidden])', { timeout: 20000 });
+    await page.waitForFunction(
+      (esperado) => document.getElementById('stats-year-current')?.textContent === esperado,
+      String(2),
+      { timeout: 20000 }
+    );
+
+    // Comparación interanual y etiquetas con el año real.
+    assert.equal((await page.locator('#stats-year-current').innerText()).trim(), '2');
+    assert.equal((await page.locator('#stats-year-previous').innerText()).trim(), '1');
+    assert.equal((await page.locator('#stats-year-current-label').innerText()).trim(), String(anioActual));
+    assert.equal((await page.locator('#stats-year-previous-label').innerText()).trim(), String(anioAnterior));
+    assert.match(await page.locator('#stats-year-delta').innerText(), /\+1 respecto al año anterior/);
+
+    // Páginas totales y reparto por año.
+    assert.equal((await page.locator('#stats-pages-total').innerText()).trim(), '700');
+    assert.match(
+      await page.locator('#stats-pages-year').innerText(),
+      new RegExp(`500 páginas leídas en ${anioActual} \\(150 en ${anioAnterior}\\)`)
+    );
+    assert.match(await page.locator('#stats-years').innerText(), new RegExp(String(anioActual)));
+    assert.match(await page.locator('#stats-years').innerText(), /2 libros/);
+    assert.match(await page.locator('#stats-pages-years').innerText(), /500 páginas/);
+
+    // Mejor género por promedio de valoración y distribución mensual.
+    assert.equal((await page.locator('#stats-best-genre').innerText()).trim(), 'Ficción');
+    assert.match(await page.locator('#stats-best-genre-rating').innerText(), /4,5 de 5 · 2 libros/);
+    const meses = await page.locator('#stats-months').innerText();
+    assert.match(meses, /MAR/i);
+    assert.match(meses, /JUL/i);
+    assert.match(await page.locator('#stats-streak').innerText(), /Racha actual|Sin racha activa/);
+
+    assertSinErroresDePagina(diagnostico, 'estadísticas anuales');
   }
 );
