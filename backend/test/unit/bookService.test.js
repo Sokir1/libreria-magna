@@ -460,6 +460,8 @@ test('getStats usa una sola consulta y devuelve el resumen canónico', async () 
   assert.match(pool.llamadas[0].sql, /AS recent_completed/);
   assert.match(pool.llamadas[0].sql, /WHERE user_id = \$1/);
   assert.deepEqual(pool.llamadas[0].params, [7]);
+
+  const anioActual = new Date().getFullYear();
   assert.deepEqual(stats, {
     totalBooks: 4,
     byStatus: { por_leer: 1, leyendo: 1, leido: 2, abandonado: 0 },
@@ -472,7 +474,159 @@ test('getStats usa una sola consulta y devuelve el resumen canónico', async () 
       { id: 3, title: 'Rayuela', rating: 5 },
       { id: 1, title: 'Dune', rating: 4 },
     ],
+    temporal: {
+      currentYear: anioActual,
+      previousYear: anioActual - 1,
+      completedByYear: [],
+      completedByMonth: [],
+      pagesRead: { total: 0, thisYear: 0, lastYear: 0, byYear: [] },
+      averageRatingByGenre: [],
+      yearComparison: {
+        currentYear: anioActual,
+        previousYear: anioActual - 1,
+        completedThisYear: 0,
+        completedLastYear: 0,
+        delta: 0,
+      },
+      readingStreakDays: 0,
+    },
   });
+});
+
+test('getStats agrega terminados, páginas y valoraciones por año y mes', async () => {
+  // La racha se calcula contra la fecha real del servidor; las marcas se
+  // generan relativas a hoy para que el caso no dependa del calendario.
+  const fechaLocal = (fecha) =>
+    `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+  const hoy = new Date();
+  const ayer = new Date(hoy);
+  ayer.setDate(ayer.getDate() - 1);
+  const hace3Dias = new Date(hoy);
+  hace3Dias.setDate(hace3Dias.getDate() - 3);
+
+  pool.setNextResult([
+    {
+      total: 8,
+      leidos: 6,
+      leyendo: 1,
+      por_leer: 1,
+      abandonados: 0,
+      average_rating: 4.2,
+      current_year: 2026,
+      completed_this_year: 3,
+      completed_last_year: 1,
+      pages_read_total: 1200,
+      pages_read_this_year: 700,
+      pages_read_last_year: 200,
+      completed_by_year: '[{"year":2026,"count":3},{"year":2025,"count":1}]',
+      completed_by_month: [
+        { month: 2, count: 1 },
+        { month: 7, count: 2 },
+      ],
+      average_rating_by_genre: [
+        { genre: 'Ficción', average_rating: '4.666', count: 3 },
+        { genre: 'Historia', average_rating: 4, count: 1 },
+      ],
+      pages_read_by_year: [
+        { year: 2026, pages: 700 },
+        { year: 2025, pages: 200 },
+      ],
+      activity_days: JSON.stringify([fechaLocal(hoy), fechaLocal(ayer), fechaLocal(hace3Dias)]),
+    },
+  ]);
+
+  const stats = await bookService.getStats(7);
+
+  assert.equal(pool.llamadas.length, 1);
+  const sql = pool.llamadas[0].sql;
+  assert.match(sql, /EXTRACT\(YEAR FROM finished_at\)/);
+  assert.match(sql, /EXTRACT\(MONTH FROM finished_at\)/);
+  assert.match(sql, /AS completed_by_year/);
+  assert.match(sql, /AS completed_by_month/);
+  assert.match(sql, /AS pages_read_by_year/);
+  assert.match(sql, /AS average_rating_by_genre/);
+  assert.match(sql, /AS activity_days/);
+  assert.deepEqual(pool.llamadas[0].params, [7]);
+
+  assert.deepEqual(stats.temporal, {
+    currentYear: 2026,
+    previousYear: 2025,
+    completedByYear: [
+      { year: 2026, count: 3 },
+      { year: 2025, count: 1 },
+    ],
+    completedByMonth: [
+      { month: 2, count: 1 },
+      { month: 7, count: 2 },
+    ],
+    pagesRead: {
+      total: 1200,
+      thisYear: 700,
+      lastYear: 200,
+      byYear: [
+        { year: 2026, pages: 700 },
+        { year: 2025, pages: 200 },
+      ],
+    },
+    averageRatingByGenre: [
+      { genre: 'Ficción', averageRating: 4.7, count: 3 },
+      { genre: 'Historia', averageRating: 4, count: 1 },
+    ],
+    yearComparison: {
+      currentYear: 2026,
+      previousYear: 2025,
+      completedThisYear: 3,
+      completedLastYear: 1,
+      delta: 2,
+    },
+    readingStreakDays: 2,
+  });
+});
+
+test('getStats tolera agregados temporales ausentes o inválidos', async () => {
+  pool.setNextResult([
+    {
+      total: 1,
+      current_year: 'dos mil',
+      completed_this_year: 'x',
+      completed_last_year: -2,
+      pages_read_total: 'n/a',
+      pages_read_this_year: 12.9,
+      pages_read_last_year: null,
+      completed_by_year: { year: 2026 },
+      completed_by_month: [
+        { month: 13, count: 1 },
+        { month: 3, count: '2' },
+      ],
+      average_rating_by_genre: [
+        { genre: '', average_rating: 5, count: 1 },
+        { genre: 'Poesía', average_rating: 'sin datos', count: 2 },
+      ],
+      pages_read_by_year: [{ year: 0, pages: 5 }],
+      activity_days: '[{"fecha":"2026-01-01"},"2026-01-02"]',
+    },
+  ]);
+
+  const stats = await bookService.getStats(1);
+
+  assert.equal(stats.temporal.currentYear, new Date().getFullYear());
+  assert.equal(stats.temporal.yearComparison.completedThisYear, 0);
+  assert.equal(stats.temporal.yearComparison.completedLastYear, 0);
+  assert.deepEqual(stats.temporal.pagesRead, { total: 0, thisYear: 12, lastYear: 0, byYear: [] });
+  assert.deepEqual(stats.temporal.completedByYear, []);
+  assert.deepEqual(stats.temporal.completedByMonth, [{ month: 3, count: 2 }]);
+  assert.deepEqual(stats.temporal.averageRatingByGenre, [{ genre: 'Poesía', averageRating: 0, count: 2 }]);
+});
+
+test('calcularRacha cuenta días consecutivos y tolera la racha de ayer', () => {
+  const hoy = new Date(2026, 10, 29); // 29 de noviembre de 2026, hora local.
+  assert.equal(bookService.calcularRacha(['2026-11-29', '2026-11-28', '2026-11-27', '2026-11-24'], hoy), 3);
+  assert.equal(bookService.calcularRacha(['2026-11-28', '2026-11-27'], hoy), 2);
+  assert.equal(bookService.calcularRacha(['2026-11-26', '2026-11-25'], hoy), 0);
+  assert.equal(bookService.calcularRacha([], hoy), 0);
+  assert.equal(bookService.calcularRacha(['fecha', '2026-11-29'], hoy), 1);
+  // Las marcas repetidas no inflan la racha.
+  assert.equal(bookService.calcularRacha(['2026-11-29', '2026-11-29', '2026-11-28'], hoy), 2);
 });
 
 test('getStats convierte el promedio ausente o nulo en 0', async () => {

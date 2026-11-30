@@ -63,6 +63,54 @@
       </div>
     </section>
 
+    <section class="seccion" id="temporal-section" aria-labelledby="temporal-titulo" hidden>
+      <header class="seccion__cabecera seccion__cabecera--izquierda">
+        <p class="sobrelinea">Lectura en el año</p>
+        <h2 id="temporal-titulo">Tu año en números</h2>
+        <p class="texto-suave" id="temporal-intro">Estadísticas calculadas con la fecha de fin de cada libro.</p>
+      </header>
+      <div class="rejilla rejilla--dos">
+        <article class="panel">
+          <h3 class="panel__titulo">Terminados: este año vs. el anterior</h3>
+          <div class="temporal-comparacion" aria-live="polite">
+            <dl class="temporal-comparacion__datos">
+              <div class="temporal-dato">
+                <dt class="temporal-dato__etiqueta" id="stats-year-current-label">Este año</dt>
+                <dd class="temporal-dato__valor" id="stats-year-current">—</dd>
+              </div>
+              <div class="temporal-dato temporal-dato--anterior">
+                <dt class="temporal-dato__etiqueta" id="stats-year-previous-label">Año anterior</dt>
+                <dd class="temporal-dato__valor" id="stats-year-previous">—</dd>
+              </div>
+            </dl>
+            <p class="temporal-delta" id="stats-year-delta"></p>
+          </div>
+          <ul class="temporal-anios" id="stats-years" aria-label="Libros terminados por año"></ul>
+        </article>
+        <article class="panel">
+          <h3 class="panel__titulo">Páginas leídas</h3>
+          <p class="temporal-paginas">
+            <span class="temporal-paginas__valor" id="stats-pages-total">—</span>
+            <span class="temporal-paginas__etiqueta">páginas en total</span>
+          </p>
+          <p class="texto-tenue" id="stats-pages-year">—</p>
+          <ul class="temporal-anios" id="stats-pages-years" aria-label="Páginas leídas por año"></ul>
+        </article>
+        <article class="panel">
+          <h3 class="panel__titulo">Mejor género por valoración</h3>
+          <p class="temporal-genero" id="stats-best-genre">—</p>
+          <p class="texto-tenue" id="stats-best-genre-rating">—</p>
+        </article>
+        <article class="panel">
+          <h3 class="panel__titulo">Terminados por mes</h3>
+          <div id="stats-months" class="grafico-barras" role="group" aria-label="Libros terminados por mes del año en curso">
+            <p class="grafico-barras__vacio">Cargando…</p>
+          </div>
+          <p class="texto-tenue" id="stats-streak"></p>
+        </article>
+      </div>
+    </section>
+
     <section class="seccion" id="charts-section" aria-labelledby="graficos-titulo">
       <header class="seccion__cabecera seccion__cabecera--izquierda">
         <p class="sobrelinea">Datos de tu biblioteca</p>
@@ -143,5 +191,6 @@
   <script src="/js/ui.js" defer></script>
   <script src="/js/main.js" defer></script>
   <script src="/js/books.js" defer></script>
+  <script src="/js/stats.js" defer></script>
 </body>
 </html>

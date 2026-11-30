@@ -2035,11 +2035,17 @@ code {
 
 .perfil__estadisticas {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: var(--espacio-3);
   margin: var(--espacio-5) 0;
   padding-block: var(--espacio-4);
   border-block: 1px solid var(--color-borde);
+  text-align: center;
+}
+
+.perfil__comparacion {
+  margin: calc(var(--espacio-4) * -1) 0 var(--espacio-4);
+  font-size: 0.78rem;
   text-align: center;
 }
 
@@ -2083,6 +2089,116 @@ code {
   width: 100%;
   height: 12px;
   accent-color: var(--color-primario);
+}
+
+/* ---------- Estadísticas temporales del dashboard ---------- */
+.temporal-comparacion__datos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espacio-3);
+  margin: 0;
+}
+
+.temporal-dato {
+  padding: var(--espacio-3);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-2);
+  background: var(--color-superficie);
+  text-align: center;
+}
+
+.temporal-dato--anterior {
+  opacity: 0.78;
+}
+
+.temporal-dato__etiqueta {
+  color: var(--color-texto-suave);
+  font-family: var(--fuente-ui);
+  font-size: 0.63rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.temporal-dato__valor {
+  margin: 0.35rem 0 0;
+  color: var(--color-primario);
+  font-family: var(--fuente-titulo);
+  font-size: clamp(2rem, 4vw, 2.8rem);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.temporal-delta {
+  margin: var(--espacio-3) 0 0;
+  color: var(--color-texto-suave);
+  font-family: var(--fuente-ui);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.temporal-anios {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: var(--espacio-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.temporal-anios__fila {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--espacio-2);
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--color-borde);
+  font-family: var(--fuente-ui);
+  font-size: 0.8rem;
+}
+
+.temporal-anios__fila:last-child {
+  border-bottom: 0;
+}
+
+.temporal-anios__etiqueta {
+  color: var(--color-texto-suave);
+}
+
+.temporal-anios__valor {
+  color: var(--color-primario);
+  font-weight: 600;
+}
+
+.temporal-paginas {
+  margin: 0;
+  text-align: center;
+}
+
+.temporal-paginas__valor {
+  display: block;
+  color: var(--color-primario);
+  font-family: var(--fuente-titulo);
+  font-size: clamp(2rem, 4vw, 2.8rem);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.temporal-paginas__etiqueta {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--color-texto-suave);
+  font-family: var(--fuente-ui);
+  font-size: 0.63rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.temporal-genero {
+  margin: 0;
+  color: var(--color-primario);
+  font-family: var(--fuente-titulo);
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 600;
+  text-align: center;
 }
 
 /* ---------- Gráficos ---------- */
@@ -2864,6 +2980,7 @@ code {
   }
 
   .perfil__estadisticas {
+    grid-template-columns: repeat(2, 1fr);
     gap: var(--espacio-1);
   }
 

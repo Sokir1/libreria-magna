@@ -280,10 +280,60 @@ function listaJSON(valor) {
   }
 }
 
+/** Entero no negativo y finito; cualquier otra cosa vale 0. */
+function enteroSeguro(valor) {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? Math.max(0, Math.trunc(numero)) : 0;
+}
+
+/** Objetos de un agregado json_agg, descartando basura del driver. */
+function listaDeObjetos(valor) {
+  return listaJSON(valor).filter((elemento) => elemento && typeof elemento === 'object');
+}
+
+/** AAAA-MM-DD en hora local, sin depender de la zona del navegador. */
+function fechaLocalISO(fecha) {
+  const anio = fecha.getFullYear();
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+  const dia = String(fecha.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+/** Días consecutivos con actividad, contando desde hoy o desde ayer. */
+function calcularRacha(dias, hoy = new Date()) {
+  const fechas = new Set(
+    (Array.isArray(dias) ? dias : [])
+      .map((dia) => String(dia ?? '').slice(0, 10))
+      .filter((dia) => /^\d{4}-\d{2}-\d{2}$/.test(dia))
+  );
+  if (fechas.size === 0) return 0;
+
+  const cursor = new Date(`${fechaLocalISO(hoy)}T00:00:00.000Z`);
+  if (!fechas.has(cursor.toISOString().slice(0, 10))) {
+    // Sin actividad hoy la racha sigue viva si ayer hubo: recién se corta
+    // cuando pasa un día completo sin marcas.
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+    if (!fechas.has(cursor.toISOString().slice(0, 10))) return 0;
+  }
+
+  let racha = 0;
+  while (fechas.has(cursor.toISOString().slice(0, 10))) {
+    racha += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return racha;
+}
+
 /**
  * Resumen del usuario en una sola consulta: agregados FILTER, géneros más
- * leídos (top 5) y últimos libros terminados (5). Las claves nuevas son las
- * canónicas; el frontend migró desde `total`/`leidos`/`promedio_rating`.
+ * leídos (top 5), últimos libros terminados (5) y estadísticas temporales
+ * agrupadas por `finished_at`.
+ *
+ * "Terminado" significa `finished_at` no nulo, no `status = 'leido'`: el
+ * estado se edita a mano y puede quedar desfasado, mientras que la fecha de
+ * fin es la marca real del progreso de lectura. Las páginas por año suman
+ * `pages_read` de los libros terminados ese año; las páginas totales suman
+ * todos los libros, incluidos los que siguen en curso.
  */
 async function getStats(userId) {
   const resultado = await getPool().query(
@@ -315,7 +365,96 @@ async function getStats(userId) {
                ORDER BY b.updated_at DESC, b.id DESC
                LIMIT 5
             ) AS reciente
-        ), '[]'::json) AS recent_completed
+        ), '[]'::json) AS recent_completed,
+        EXTRACT(YEAR FROM CURRENT_DATE)::int AS current_year,
+        (COUNT(*) FILTER (
+          WHERE finished_at IS NOT NULL
+            AND EXTRACT(YEAR FROM finished_at) = EXTRACT(YEAR FROM CURRENT_DATE)
+        ))::int AS completed_this_year,
+        (COUNT(*) FILTER (
+          WHERE finished_at IS NOT NULL
+            AND EXTRACT(YEAR FROM finished_at) = EXTRACT(YEAR FROM CURRENT_DATE) - 1
+        ))::int AS completed_last_year,
+        COALESCE((
+          SELECT SUM(pages_read)
+            FROM books
+           WHERE user_id = $1
+        ), 0)::int AS pages_read_total,
+        COALESCE((
+          SELECT SUM(pages_read)
+            FROM books
+           WHERE user_id = $1 AND finished_at IS NOT NULL
+             AND EXTRACT(YEAR FROM finished_at) = EXTRACT(YEAR FROM CURRENT_DATE)
+        ), 0)::int AS pages_read_this_year,
+        COALESCE((
+          SELECT SUM(pages_read)
+            FROM books
+           WHERE user_id = $1 AND finished_at IS NOT NULL
+             AND EXTRACT(YEAR FROM finished_at) = EXTRACT(YEAR FROM CURRENT_DATE) - 1
+        ), 0)::int AS pages_read_last_year,
+        COALESCE((
+          SELECT json_agg(por_anio)
+            FROM (
+              SELECT EXTRACT(YEAR FROM finished_at)::int AS year,
+                     COUNT(*)::int AS count
+                FROM books
+               WHERE user_id = $1 AND finished_at IS NOT NULL
+               GROUP BY 1
+               ORDER BY 1 DESC
+            ) AS por_anio
+        ), '[]'::json) AS completed_by_year,
+        COALESCE((
+          SELECT json_agg(por_mes)
+            FROM (
+              SELECT EXTRACT(MONTH FROM finished_at)::int AS month,
+                     COUNT(*)::int AS count
+                FROM books
+               WHERE user_id = $1 AND finished_at IS NOT NULL
+                 AND EXTRACT(YEAR FROM finished_at) = EXTRACT(YEAR FROM CURRENT_DATE)
+               GROUP BY 1
+               ORDER BY 1
+            ) AS por_mes
+        ), '[]'::json) AS completed_by_month,
+        COALESCE((
+          SELECT json_agg(por_genero)
+            FROM (
+              SELECT genre,
+                     ROUND(AVG(rating)::numeric, 1)::float AS average_rating,
+                     COUNT(*)::int AS count
+                FROM books
+               WHERE user_id = $1 AND rating > 0
+               GROUP BY genre
+               ORDER BY average_rating DESC, count DESC, genre ASC
+            ) AS por_genero
+        ), '[]'::json) AS average_rating_by_genre,
+        COALESCE((
+          SELECT json_agg(por_anio)
+            FROM (
+              SELECT EXTRACT(YEAR FROM finished_at)::int AS year,
+                     SUM(pages_read)::int AS pages
+                FROM books
+               WHERE user_id = $1 AND finished_at IS NOT NULL
+               GROUP BY 1
+               ORDER BY 1 DESC
+            ) AS por_anio
+        ), '[]'::json) AS pages_read_by_year,
+        COALESCE((
+          SELECT json_agg(dia ORDER BY dia DESC)
+            FROM (
+              SELECT DISTINCT marca::date AS dia
+                FROM (
+                  SELECT finished_at::timestamp AS marca
+                    FROM books
+                   WHERE user_id = $1 AND finished_at IS NOT NULL
+                  UNION ALL
+                  SELECT updated_at AS marca
+                    FROM books
+                   WHERE user_id = $1 AND pages_read > 0
+                ) AS marcas
+               ORDER BY dia DESC
+               LIMIT 400
+            ) AS dias
+        ), '[]'::json) AS activity_days
        FROM books
       WHERE user_id = $1`,
     [userId]
@@ -330,6 +469,43 @@ async function getStats(userId) {
   const promedio = Number(fila.average_rating ?? fila.promedio_rating ?? 0);
   const averageRating = Number.isFinite(promedio) ? Number(promedio.toFixed(1)) : 0;
 
+  const anioActual = Number(fila.current_year) || new Date().getFullYear();
+  const anioAnterior = anioActual - 1;
+  const completadosEsteAnio = enteroSeguro(fila.completed_this_year);
+  const completadosAnioAnterior = enteroSeguro(fila.completed_last_year);
+
+  const completadosPorAnio = listaDeObjetos(fila.completed_by_year)
+    .map((elemento) => ({
+      year: Number(elemento.year) || 0,
+      count: enteroSeguro(elemento.count),
+    }))
+    .filter((elemento) => elemento.year > 0);
+
+  const completadosPorMes = listaDeObjetos(fila.completed_by_month)
+    .map((elemento) => ({
+      month: Number(elemento.month) || 0,
+      count: enteroSeguro(elemento.count),
+    }))
+    .filter((elemento) => elemento.month >= 1 && elemento.month <= 12);
+
+  const valoracionPorGenero = listaDeObjetos(fila.average_rating_by_genre)
+    .map((elemento) => {
+      const promedioGenero = Number(elemento.average_rating);
+      return {
+        genre: String(elemento.genre ?? '').trim(),
+        averageRating: Number.isFinite(promedioGenero) ? Number(promedioGenero.toFixed(1)) : 0,
+        count: enteroSeguro(elemento.count),
+      };
+    })
+    .filter((elemento) => elemento.genre !== '' && elemento.count > 0);
+
+  const paginasPorAnio = listaDeObjetos(fila.pages_read_by_year)
+    .map((elemento) => ({
+      year: Number(elemento.year) || 0,
+      pages: enteroSeguro(elemento.pages),
+    }))
+    .filter((elemento) => elemento.year > 0);
+
   return {
     totalBooks: total,
     byStatus: {
@@ -341,6 +517,27 @@ async function getStats(userId) {
     averageRating,
     topGenres: listaJSON(fila.top_genres),
     recentCompleted: listaJSON(fila.recent_completed),
+    temporal: {
+      currentYear: anioActual,
+      previousYear: anioAnterior,
+      completedByYear: completadosPorAnio,
+      completedByMonth: completadosPorMes,
+      pagesRead: {
+        total: enteroSeguro(fila.pages_read_total),
+        thisYear: enteroSeguro(fila.pages_read_this_year),
+        lastYear: enteroSeguro(fila.pages_read_last_year),
+        byYear: paginasPorAnio,
+      },
+      averageRatingByGenre: valoracionPorGenero,
+      yearComparison: {
+        currentYear: anioActual,
+        previousYear: anioAnterior,
+        completedThisYear: completadosEsteAnio,
+        completedLastYear: completadosAnioAnterior,
+        delta: completadosEsteAnio - completadosAnioAnterior,
+      },
+      readingStreakDays: calcularRacha(listaJSON(fila.activity_days)),
+    },
   };
 }
 
@@ -426,6 +623,7 @@ module.exports = {
   updateBook,
   deleteBook,
   getStats,
+  calcularRacha,
   getBooksForExport,
   filasACSV,
   neutralizarFormula,

@@ -435,9 +435,10 @@ inválida, `401` sin sesión.
 
 ### `GET /api/books/stats`
 
-Resumen de lectura del usuario autenticado, calculado en una sola consulta:
-agregados por estado, promedio de calificaciones, géneros más frecuentes y los
-últimos libros terminados.
+Resumen de lectura del usuario autenticado, calculado en una sola consulta.
+Además del resumen histórico por estado, incluye `temporal` con los agregados
+por `finished_at`: terminados por año y por mes, páginas leídas, promedio de
+valoración por género, comparación con el año anterior y racha de actividad.
 
 **200**
 
@@ -467,7 +468,41 @@ agregados por estado, promedio de calificaciones, géneros más frecuentes y los
         "cover_url": "",
         "updated_at": "2026-01-20T18:30:00.000Z"
       }
-    ]
+    ],
+    "temporal": {
+      "currentYear": 2026,
+      "previousYear": 2025,
+      "completedByYear": [
+        { "year": 2026, "count": 4 },
+        { "year": 2025, "count": 2 }
+      ],
+      "completedByMonth": [
+        { "month": 1, "count": 1 },
+        { "month": 3, "count": 2 },
+        { "month": 7, "count": 1 }
+      ],
+      "pagesRead": {
+        "total": 3200,
+        "thisYear": 900,
+        "lastYear": 400,
+        "byYear": [
+          { "year": 2026, "pages": 900 },
+          { "year": 2025, "pages": 400 }
+        ]
+      },
+      "averageRatingByGenre": [
+        { "genre": "Ficción", "averageRating": 4.5, "count": 4 },
+        { "genre": "Historia", "averageRating": 3.8, "count": 2 }
+      ],
+      "yearComparison": {
+        "currentYear": 2026,
+        "previousYear": 2025,
+        "completedThisYear": 4,
+        "completedLastYear": 2,
+        "delta": 2
+      },
+      "readingStreakDays": 5
+    }
   }
 }
 ```
@@ -479,6 +514,21 @@ agregados por estado, promedio de calificaciones, géneros más frecuentes y los
 - `topGenres` devuelve hasta cinco géneros ordenados por cantidad descendente.
 - `recentCompleted` devuelve hasta cinco libros con estado `leido`, del más
   reciente al más antiguo.
+- `temporal` agrupa por `finished_at`. Un libro cuenta como **terminado** cuando
+  tiene fecha de fin, aunque su `status` siga en `leyendo`: el estado es manual
+  y la fecha es la marca real del progreso.
+- `completedByYear` y `pagesRead.byYear` listan solo años con terminados, de más
+  reciente a más antiguo. `completedByMonth` cubre el año en curso y solo
+  incluye meses con terminados.
+- `pagesRead.total` suma `pages_read` de todos los libros (incluidos los que
+  siguen en curso); `thisYear` y `lastYear` suman las páginas de los libros
+  terminados en cada año.
+- `averageRatingByGenre` ordena por promedio descendente y luego por cantidad;
+  incluye solo libros con `rating > 0`.
+- `yearComparison.delta` es `completedThisYear - completedLastYear`.
+- `readingStreakDays` cuenta días consecutivos con un libro terminado o una
+  marca de progreso (`pages_read > 0`). Si hoy no hay actividad, la racha sigue
+  viva cuando ayer sí la hubo.
 
 **Errores:** `401` sin sesión.
 
@@ -889,10 +939,11 @@ eliminarse a sí mismo.
    validación agregan `detalles: [{ campo, mensaje }]` y un `requestId`.
 6. **Perfil.** `PUT /api/auth/profile` permite cambiar `name` y `avatar_url`;
    `role` y `email` no se modifican por esta vía.
-7. **Estadísticas.** `GET /api/books/stats` ahora devuelve `totalBooks`,
-   `byStatus`, `averageRating`, `topGenres` y `recentCompleted`; el cálculo se
-   hace en una sola consulta. El frontend del dashboard y del perfil ya usa
-   esas claves.
+7. **Estadísticas.** `GET /api/books/stats` devuelve `totalBooks`, `byStatus`,
+   `averageRating`, `topGenres`, `recentCompleted` y `temporal`; el cálculo se
+   hace en una sola consulta. `temporal` agrega por `finished_at` (años, meses,
+   páginas, valoración por género, comparación interanual y racha). El frontend
+   del dashboard y del perfil usa esas claves para las estadísticas del año.
 8. **Exportación e importación.** `GET /api/books/export` y
    `POST /api/books/import` son aditivos: no cambian el contrato del CRUD. La
    importación está limitada a 100 libros por solicitud y es transaccional.

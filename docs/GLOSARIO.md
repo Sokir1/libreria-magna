@@ -10,6 +10,7 @@ Términos que aparecen en el código, la interfaz y esta documentación. Las def
 | **Por leer** (`por_leer`) | Estado inicial por defecto: el libro está en el catálogo pero la lectura no comenzó. | `books.status` |
 | **Leyendo** (`leyendo`) | La lectura está en curso. | `books.status` |
 | **Leído** (`leido`) | La lectura terminó. Cuenta en `stats.byStatus.leido` y alimenta `recentCompleted`. | `books.status`, `bookService.getStats` |
+| **Terminado** | Libro con `finished_at` no nulo. Es la marca que usan las estadísticas temporales (`stats.temporal`) y la meta anual, aunque `status` siga en otro valor: el estado se edita a mano. | `books.finished_at`, `bookService.getStats` |
 | **Abandonado** (`abandonado`) | La lectura se interrumpió de forma deliberada. Cuenta en `stats.byStatus.abandonado`. | `books.status`, `bookService.getStats` |
 | **Valoración** (`rating`) | Puntaje entero de 0 a 5. `0` y `NULL` significan «sin calificar» para la interfaz; la creación usa `0` cuando no se envía. La columna permite `NULL` y valida el rango con un `CHECK`. | `books.rating`, `bookService` |
 | **Género** (`genre`) | Categoría del catálogo cerrado que define la interfaz (por ejemplo «Ficción» o «Tecnología»); por defecto vale `General`. | `books.genre`, `backend/schemas/books.js` |

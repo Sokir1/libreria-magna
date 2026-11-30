@@ -300,8 +300,10 @@ Decisiones de la capa de datos:
 - La búsqueda usa `ILIKE ... ESCAPE '\'` y escapa `%`, `_` y `\`, de modo que `q`
   se interpreta literalmente.
 - `getBooks` y `getUsers` hacen una consulta de `COUNT(*)` y otra de filas con los
-  mismos filtros y valores; `getStats` resuelve total, estados y promedio en una
-  sola consulta con `COUNT(*) FILTER (WHERE ...)` y `AVG(...) FILTER (WHERE rating > 0)`.
+  mismos filtros y valores; `getStats` resuelve total, estados, promedio y los
+  agregados temporales por `finished_at` (años, meses, páginas, valoración por
+  género y racha) en una sola consulta con `COUNT(*) FILTER (WHERE ...)`,
+  `AVG(...) FILTER (WHERE rating > 0)` y subconsultas `json_agg`.
 - Crear, actualizar y borrar un libro son sentencias atómicas; borrar un usuario
   usa `ON DELETE CASCADE`. Para una consistencia estricta entre `COUNT` y página
   podría usarse `REPEATABLE READ READ ONLY`, hoy no es necesario.
