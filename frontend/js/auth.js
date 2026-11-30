@@ -265,7 +265,7 @@
     if (params.get('error') === 'google') {
       mostrarMensaje(
         'google-error',
-        'No se pudo iniciar sesión con Google. Intenta nuevamente o usa tu correo y contraseña.',
+        'No pudimos iniciar sesión con Google. Si ya tenés una cuenta con ese correo, entrá con tu contraseña.',
         'advertencia'
       );
     }
