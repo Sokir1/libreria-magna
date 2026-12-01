@@ -188,7 +188,7 @@ ramas (782/885) y 96,41 % de funciones (188/195). Así, el job de pruebas del CI
 exactamente lo mismo. El objetivo original de **≥ 70 % de líneas** en `services/`,
 `schemas/` y `middleware/` se sigue cumpliendo: 97,89 %, 99,87 % y 96,41 %
 respectivamente. `middleware/coverUpload.js` conserva la cobertura de líneas más
-baja de `middleware/` (81,08 %) porque su camino real depende de multipart y
+baja de `middleware/` porque su camino real procesa cargas binarias crudas (`express.raw`) y
 límites de tamaño; la rama de `middleware/csrf.js` que regenera la cookie ante un
 secreto anterior (líneas 53–57) sigue fuera de la corrida sin base.
 

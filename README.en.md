@@ -101,17 +101,17 @@ token through its request interceptor.
 
 ```bash
 cd backend
-npm test                  # 382 cases: 320 run without a database; 62 integration tests are skipped without TEST_DATABASE_URL
-npm run test:e2e          # 4 browser E2E tests with headless Edge (see docs/E2E.md)
+npm test                  # 385 cases: 323 run without a database; 62 integration tests are skipped without TEST_DATABASE_URL
+npm run test:e2e          # 11 browser E2E tests with headless Edge (see docs/E2E.md)
 npm run test:coverage     # c8 with thresholds (lines ≥ 90%, functions ≥ 90%, branches ≥ 84%); passes without a database
 npm run lint              # ESLint 9 with flat config
 npm run format:check      # Prettier
 ```
 
-Measured on 2026-11-30 on `mejoras-2026-11-30` (`fb7789d`): 382 cases (320
-database-free and 62 integration; 62/62 locally against PostgreSQL 16), 95.91 %
-line coverage (5,077/5,293), 88.36 % branch coverage (782/885) and 96.41 %
-function coverage (188/195), with 0 ESLint errors. Integration in CI runs against
+Measured on 2026-12-01 on `mejoras-2026-11-30`: 385 cases (323 database-free
+and 62 PostgreSQL 16 integration tests), 95.04 % line coverage (5,140/5,408),
+87.56 % branch coverage (824/941) and 95.45 % function coverage (189/198) in
+the database-free suite, with 0 ESLint errors. Integration in CI runs against
 PostgreSQL 16.
 
 Relative links in the README and `docs/` are validated from the repository root:
@@ -209,7 +209,7 @@ pagination and transactional export/import are explained in
 | `backend/middleware`  | Session, CSRF, rate limits, validation, 404 and errors  |
 | `backend/database`    | Schema, incremental migration and demo seed             |
 | `backend/test`        | Unit, HTTP and PostgreSQL integration suites            |
-| `frontend/`           | 9 pages, the design system and the API client           |
+| `frontend/`           | 10 pages, the design system and the API client          |
 | `docs/`               | Architecture, ADRs, API, Docker, testing and operations |
 
 ## Demo data

@@ -7,7 +7,7 @@ the parts that held up, and the debt that is still visible in the code.
 
 - Repository: [Librería Magna](../README.en.md) · Spanish README: [README.md](../README.md)
 - Stack: Node.js 22, Express 4, PostgreSQL 16, vanilla HTML/CSS/JS, Docker Compose
-- Tests: 382 cases (320 database-free, 62 PostgreSQL integration) plus 4 browser E2E tests
+- Tests: 385 cases (323 database-free, 62 PostgreSQL integration) plus 11 browser E2E tests
 
 ## 1. Problem and constraints
 
@@ -241,7 +241,7 @@ The CSP debt described in earlier revisions is closed: `middleware/security.js`
 declares only `'self'` (plus `data:` for images) and Swagger UI has its own
 scoped policy, so the browser loads no CDN assets.
 
-## 6. Testing: 382 cases plus 4 browser E2E tests
+## 6. Testing: 385 cases plus 11 browser E2E tests
 
 The suite uses `node:test` and `node:assert/strict`. There is no Jest, Vitest or
 Supertest runner dependency for the unit layer; Supertest is used only as an HTTP
@@ -249,18 +249,18 @@ driver.
 
 | Layer       | Location                    | Count | Database                 |
 | ----------- | --------------------------- | ----: | ------------------------ |
-| Unit        | `backend/test/unit/`        |   310 | None; fake pool          |
-| HTTP        | `backend/test/http.test.js` |    10 | None; in-process Express |
+| Unit        | `backend/test/unit/`        |   312 | None; fake pool          |
+| HTTP        | `backend/test/http.test.js` |    11 | None; in-process Express |
 | Integration | `backend/test/integration/` |    62 | Real PostgreSQL 16       |
 
-`npm test` reports **382 tests: 320 passing and 62 skipped** when
-`TEST_DATABASE_URL` is absent. The 320 passing cases are real assertions (310 unit
-+ 10 HTTP); the three support files (`fakePool.js`, `cliente.js`, `db.js`) declare
+`npm test` reports **385 tests: 323 passing and 62 skipped** when
+`TEST_DATABASE_URL` is absent. The 323 passing cases are real assertions (312 unit
++ 11 HTTP); the three support files (`fakePool.js`, `cliente.js`, `db.js`) declare
 no cases and the current runner does not count them. That distinction is documented
 in `docs/PRUEBAS.md` precisely because a runner-version change can alter the
 reported total without changing the real coverage. With `TEST_DATABASE_URL`
-against PostgreSQL 16 the 62 integration cases run too, for 382 tests. The browser
-suite adds **4 headless Edge tests** via `npm run test:e2e`; it stays outside
+against PostgreSQL 16 the 62 integration cases run too, for 385 tests. The browser
+suite adds **11 headless Edge tests** via `npm run test:e2e`; it stays outside
 `npm test` because CI does not require Edge, and it is documented in `docs/E2E.md`.
 
 ### 6.1 Making the database optional

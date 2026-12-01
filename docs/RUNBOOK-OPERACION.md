@@ -87,7 +87,8 @@ En producción, usá HTTPS y el nombre de host reales. Sobre HTTP la cookie
 ### 2.1 Cómo funciona
 
 `backend/lib/sessionStore.js` configura `express-session` con
-`connect-pg-simple` cuando hay base configurada y el entorno no es `test`:
+`connect-pg-simple` siempre que hay una base configurada (incluidas las pruebas
+de integración con `DATABASE_URL`/`TEST_DATABASE_URL`):
 
 - cookie `lm.sid`, `httpOnly`, `SameSite=Lax`, `Secure` en producción y
   `SESSION_TTL_HORAS` (24 por defecto);
@@ -465,7 +466,7 @@ recibir `429`.
 
 | Ámbito | Límite | Ventana | Detalle |
 | --- | ---: | --- | --- |
-| Global | 300 por IP | 15 min | Todas las rutas, incluidas páginas y estáticos. |
+| Global | 300 por IP | 15 min | Rutas de API (exime páginas HTML, estáticos y `GET /api/books/:id/cover`). |
 | Login | 5 intentos fallidos | 15 min | `skipSuccessfulRequests`: un login exitoso no consume cupo. |
 | Registro | 10 por IP | 1 hora | — |
 | Escritura de libros | 60 por IP | 15 min | Solo `POST`, `PUT` y `DELETE` sobre `/api/books`. |
