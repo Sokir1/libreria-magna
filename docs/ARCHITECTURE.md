@@ -48,7 +48,7 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph Cliente["Navegador del usuario"]
-        Frontend["Frontend estático<br/>9 páginas, CSS y JS vanilla"]
+        Frontend["Frontend estático<br/>10 páginas, CSS y JS vanilla"]
     end
 
     subgraph Proceso["Proceso Node.js 22"]
@@ -406,7 +406,7 @@ una baja o una degradación de rol rijan de inmediato, sin esperar un nuevo logi
 
 ## 7. Frontend
 
-El frontend no tiene framework, bundler ni paso de compilación. Son 9 páginas HTML
+El frontend no tiene framework, bundler ni paso de compilación. Son 10 páginas HTML
 en `frontend/pages/`, un sistema de diseño en `frontend/css/` y ocho módulos JS en
 `frontend/js/`.
 
@@ -439,15 +439,17 @@ problema.
 
 | Deuda | Dónde | Impacto |
 | --- | --- | --- |
-| Enlace de cuentas Google por email | `backend/config/passport.js` | Si ya existe una cuenta local con el mismo email, el primer inicio con Google se vincula sin verificación adicional; además se guarda una contraseña centinela no utilizable. |
 | Sin recuperación de contraseña ni envío de correos | `backend/` | No hay flujo de «olvidé mi contraseña»; una cuenta solo se recupera con acceso al correo o intervención manual en la base. |
 | Límites de peticiones en memoria | `backend/middleware/rateLimit.js` | Los contadores no se comparten entre instancias; un despliegue multi-proceso necesita un almacén compartido. |
 | Métricas en memoria | `backend/lib/metrics.js` | Los contadores e histogramas viven en el proceso: Prometheus debe raspar cada réplica y no se agregan entre instancias. |
-| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 56 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
+| Suite de integración omitida sin base | `backend/test/integration/` | En local, sin `TEST_DATABASE_URL`, 62 pruebas se omiten; el CI sí las ejecuta contra PostgreSQL 16. |
 
-Los problemas de sesión, rol, columnas y CSP de la revisión anterior están
-resueltos: la sesión se regenera al autenticar, el middleware revalida al usuario
-en PostgreSQL, `users.name`/`users.email` admiten 120/254 caracteres y la CSP no
+Los problemas de sesión, rol, enlace Google, columnas y CSP de la revisión
+anterior están resueltos: la sesión se regenera al autenticar, el middleware
+revalida al usuario en PostgreSQL (incluido `/api/auth/me`), `services/googleLink.js`
+impide vincular cuentas locales con contraseña desde Google y exige `state` real,
+el último administrador está protegido atómicamente tanto en cambio de rol como
+en baja, `users.name`/`users.email` admiten 120/254 caracteres y la CSP no
 declara CDNs. La auditoría de eventos vive en `audit_logs`. La paginación del
 catálogo global del administrador, las estadísticas, la exportación/importación
 segura, los endpoints `/api/ready` y `/api/metrics` y el contrato OpenAPI forman
@@ -455,8 +457,8 @@ parte del producto actual y de la suite de verificación.
 
 Hoja de ruta, en orden de riesgo:
 
-1. Verificar el flujo de Google con credenciales reales y decidir si el enlace de
-   cuentas por email necesita una confirmación adicional.
+1. Validar el flujo de Google con credenciales reales en un despliegue con HTTPS y
+   proxy reverso (`TRUST_PROXY=1`).
 2. Evaluar un almacén compartido para los límites y las métricas si se despliega
    en más de una instancia.
 3. Agregar recuperación de contraseña si el producto lo necesita.
@@ -486,16 +488,19 @@ decisiones de seguridad, paginación y observabilidad de la ola 2.
 
 ## 10. Pruebas, documentación y despliegue
 
-- **Pruebas**: `node:test` con 219 casos (174 se ejecutan sin base y 45 de
-  integración con PostgreSQL real; con `TEST_DATABASE_URL` se ejecutan las 219) y
-  4 pruebas E2E de navegador con Edge headless, aparte, vía `npm run test:e2e`. La
+- **Pruebas**: `node:test` con 385 casos (323 se ejecutan sin base y 62 de
+  integración con PostgreSQL real; con `TEST_DATABASE_URL` se ejecutan los 385) y
+  11 pruebas E2E de navegador con Edge headless, aparte, vía `npm run test:e2e`. La
   estrategia y la cobertura están en [PRUEBAS.md](PRUEBAS.md) y
-  [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md).
+  [PRUEBAS-INTEGRACION.md](PRUEBAS-INTEGRACION.md). La corrida del 2026-12-01 en
+  `mejoras-2026-11-30` da 95,04 % de líneas (5.140/5.408), 87,56 % de ramas
+  (824/941) y 95,45 % de funciones (189/198) en la suite sin base, con 0 errores
+  de ESLint.
 - **Calidad**: ESLint 9 con flat config y Prettier; `npm run test:coverage` aplica
   umbrales con `c8 --check-coverage` y el CI ejecuta lint, la matriz Node 22/24
   con cobertura y la suite de integración contra PostgreSQL 16.
-- **API**: la especificación canónica es [openapi.yaml](openapi.yaml), con 26
-  operaciones en 23 rutas, servida como Swagger UI en `/api/docs` y como JSON en
+- **API**: la especificación canónica es [openapi.yaml](openapi.yaml), con 38
+  operaciones en 30 rutas, servida como Swagger UI en `/api/docs` y como JSON en
   `/api/docs.json`. `openapiContract.test.js` verifica que la spec y las rutas de
   Express coincidan. La referencia escrita está en [API.md](API.md) y el
   mantenimiento de la spec en [OPENAPI.md](OPENAPI.md).

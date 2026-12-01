@@ -4,6 +4,7 @@
 // ============================================================
 const authService = require('../services/authService');
 const auditService = require('../services/auditService');
+const coverService = require('../services/coverService');
 const { responderError, responderLista } = require('./helpers');
 
 const { ACCIONES } = auditService;
@@ -61,8 +62,16 @@ async function deleteUser(req, res) {
     return responderError(req, res, 400, 'No puedes eliminar tu propio usuario');
   }
 
-  const eliminado = await authService.deleteUser(id);
+  const { eliminado, ultimoAdmin } = await authService.eliminarUsuarioConGuarda(id);
+  if (ultimoAdmin) {
+    return responderError(req, res, 409, 'No puedes eliminar el último administrador.');
+  }
   if (!eliminado) return responderError(req, res, 404, 'Usuario no encontrado');
+
+  // Limpia las sesiones persistidas del usuario borrado y sus portadas locales
+  // (los libros caen por ON DELETE CASCADE en PostgreSQL).
+  await authService.revokeSessions(id);
+  await coverService.eliminarPortadasDeUsuario(id).catch(() => {});
 
   await auditService.registrar({
     accion: ACCIONES.USER_DELETED,

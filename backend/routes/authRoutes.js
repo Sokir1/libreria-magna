@@ -16,7 +16,7 @@ const router = express.Router();
 router.post('/register', validateBody(registro), asyncHandler(authController.register));
 router.post('/login', validateBody(login), asyncHandler(authController.login));
 router.post('/logout', authController.logout);
-router.get('/me', authController.me);
+router.get('/me', asyncHandler(authController.me));
 
 // Perfil del usuario autenticado
 router.put(
@@ -58,7 +58,15 @@ router.get('/google', (req, res, next) => {
 // Callback de Google después de autenticar
 router.get(
   '/google/callback',
-  passport.authenticate('google', { failureRedirect: '/login.html?error=google' }),
+  (req, res, next) => {
+    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+      return res.status(503).json({
+        error:
+          'Google Login no está configurado. Agrega GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET al archivo .env',
+      });
+    }
+    return passport.authenticate('google', { failureRedirect: '/login.html?error=google' })(req, res, next);
+  },
   // Autenticación exitosa: regenera la sesión antes de guardar el usuario.
   asyncHandler(authController.googleCallback)
 );

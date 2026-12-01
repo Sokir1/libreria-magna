@@ -111,6 +111,18 @@ test('cambiar la contraseña revoca las demás sesiones del usuario', { skip }, 
   assert.equal(sesionesPropias[0].total, 1);
 });
 
+test('un GET /api/csrf-token anónimo no crea filas en session', { skip }, async () => {
+  const anonimo = crearCliente(app);
+  for (let intento = 0; intento < 10; intento += 1) {
+    const token = await anonimo.obtenerTokenCsrf({ forzar: true });
+    assert.equal(typeof token, 'string');
+  }
+
+  // El double-submit firmado cubre al anónimo: no debe persistirse sesión.
+  const { rows } = await consulta('SELECT count(*)::int AS total FROM "session"');
+  assert.equal(rows[0].total, 0);
+});
+
 test('la revocación no toca sesiones anónimas ni de otros usuarios', { skip }, async () => {
   const emailA = emailUnico('clave-roja');
   const emailB = emailUnico('clave-verde');
@@ -122,13 +134,16 @@ test('la revocación no toca sesiones anónimas ni de otros usuarios', { skip },
   assert.equal((await clienteA.iniciarSesion(emailA, passwordPorDefecto)).status, 200);
   assert.equal((await clienteB.iniciarSesion(emailB, passwordPorDefecto)).status, 200);
 
-  // Sesión anónima: GET /api/csrf-token guarda una fila sin `user`.
-  const anonimo = crearCliente(app);
-  assert.equal(typeof (await anonimo.obtenerTokenCsrf()), 'string');
+  // Sesión anónima sembrada directo en la base: el GET anónimo a
+  // /api/csrf-token ya no crea filas (lo cubre el test anterior).
+  await consulta(
+    `INSERT INTO "session" (sid, sess, expire)
+     VALUES ('anonima-de-prueba', '{}'::json, now() + interval '1 day')`
+  );
   const { rows: anonimasAntes } = await consulta(
     `SELECT count(*)::int AS total FROM "session" WHERE sess->'user' IS NULL`
   );
-  assert.ok(anonimasAntes[0].total >= 1);
+  assert.equal(anonimasAntes[0].total, 1);
 
   const cambio = await clienteA.put('/api/auth/password', {
     currentPassword: passwordPorDefecto,
@@ -147,7 +162,7 @@ test('la revocación no toca sesiones anónimas ni de otros usuarios', { skip },
   const { rows: anonimasDespues } = await consulta(
     `SELECT count(*)::int AS total FROM "session" WHERE sess->'user' IS NULL`
   );
-  assert.equal(anonimasDespues[0].total, anonimasAntes[0].total);
+  assert.equal(anonimasDespues[0].total, 1);
 });
 
 test('dos degradaciones concurrentes no dejan la aplicación sin admins', { skip }, async () => {

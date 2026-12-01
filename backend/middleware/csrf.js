@@ -57,13 +57,27 @@ function emitirTokenCsrf(req, res) {
   }
 
   // Defensa en profundidad: además del double-submit de csrf-csrf, el token
-  // queda atado a la sesión. El guard compara ambos valores cuando la sesión
-  // ya emitió un token; si aún no lo hizo (por ejemplo, tras regenerar la
-  // sesión al iniciar sesión), csrf-csrf sigue validando la cookie firmada.
-  if (req.session) req.session.csrfToken = csrfToken;
+  // queda atado a la sesión autenticada para que el guard compare cabecera y
+  // sesión. Los anónimos no lo persisten: el double-submit firmado ya los
+  // cubre y escribir `req.session` con `saveUninitialized: false` crea una
+  // fila por GET anónimo. Si la sesión no tiene token (por ejemplo, tras
+  // regenerarla al iniciar sesión), csrf-csrf sigue validando la cookie.
+  if (req.session && req.session.user) req.session.csrfToken = csrfToken;
+  // Una sesión anónima creada por versiones anteriores conserva el token
+  // viejo. Si además perdió la cookie `lm.csrf`, el guard compararía contra
+  // ese valor y el login respondería 403; se limpia el heredado.
+  else if (req.session) delete req.session.csrfToken;
 
   res.set('Cache-Control', 'no-store');
   res.json({ csrfToken });
+}
+
+function tokensIguales(recibido, esperado) {
+  if (typeof recibido !== 'string' || typeof esperado !== 'string') return false;
+  const bufA = Buffer.from(recibido, 'utf8');
+  const bufB = Buffer.from(esperado, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 /**
@@ -80,7 +94,7 @@ function csrfProtection(req, res, next) {
     requiereToken &&
     req.session &&
     req.session.csrfToken !== undefined &&
-    req.headers['x-csrf-token'] !== req.session.csrfToken
+    !tokensIguales(req.headers['x-csrf-token'], req.session.csrfToken)
   ) {
     const error = new Error('Token CSRF inválido o ausente');
     error.status = 403;

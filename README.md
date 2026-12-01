@@ -88,12 +88,18 @@ Las peticiones mutantes requieren el token CSRF en la cabecera `x-csrf-token`
 
 ```powershell
 cd backend
-npm test                  # 219 casos: 174 se ejecutan sin base; 45 de integración se omiten sin TEST_DATABASE_URL
-npm run test:e2e          # 4 pruebas E2E de navegador con Edge headless (ver docs/E2E.md)
+npm test                  # 385 casos: 323 se ejecutan sin base; 62 de integración se omiten sin TEST_DATABASE_URL
+npm run test:e2e          # 11 pruebas E2E de navegador con Edge headless (ver docs/E2E.md)
 npm run test:coverage     # c8 con umbrales (líneas ≥ 90 %, funciones ≥ 90 %, ramas ≥ 84 %); pasa sin base
 npm run lint              # ESLint 9 (flat config)
 npm run format:check      # Prettier
 ```
+
+Medido el 2026-12-01 en `mejoras-2026-11-30`: 385 casos (323 sin base y 62 de
+integración contra PostgreSQL 16 en CI), cobertura de líneas 95,04 %
+(5.140/5.408), ramas 87,56 % (824/941) y funciones 95,45 % (189/198) en la
+suite sin base, con 0 errores de ESLint. La integración en CI corre contra
+PostgreSQL 16.
 
 Los enlaces relativos del README y de `docs/` se validan desde la raíz:
 
@@ -176,7 +182,7 @@ de estudio en inglés está en [docs/CASE-STUDY.md](docs/CASE-STUDY.md).
 | `backend/schemas` | Validación con zod |
 | `backend/middleware` | Sesión, CSRF, límites, validación, errores |
 | `backend/database` | Esquema, migraciones y datos demo |
-| `frontend/` | 9 páginas, sistema de diseño y cliente API |
+| `frontend/` | 10 páginas, sistema de diseño y cliente API |
 | `docs/` | Arquitectura, ADRs, API, Docker, pruebas y operación |
 
 ## Datos de demostración

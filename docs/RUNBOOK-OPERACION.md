@@ -87,7 +87,8 @@ En producción, usá HTTPS y el nombre de host reales. Sobre HTTP la cookie
 ### 2.1 Cómo funciona
 
 `backend/lib/sessionStore.js` configura `express-session` con
-`connect-pg-simple` cuando hay base configurada y el entorno no es `test`:
+`connect-pg-simple` siempre que hay una base configurada (incluidas las pruebas
+de integración con `DATABASE_URL`/`TEST_DATABASE_URL`):
 
 - cookie `lm.sid`, `httpOnly`, `SameSite=Lax`, `Secure` en producción y
   `SESSION_TTL_HORAS` (24 por defecto);
@@ -465,7 +466,7 @@ recibir `429`.
 
 | Ámbito | Límite | Ventana | Detalle |
 | --- | ---: | --- | --- |
-| Global | 300 por IP | 15 min | Todas las rutas, incluidas páginas y estáticos. |
+| Global | 300 por IP | 15 min | Rutas de API (exime páginas HTML, estáticos y `GET /api/books/:id/cover`). |
 | Login | 5 intentos fallidos | 15 min | `skipSuccessfulRequests`: un login exitoso no consume cupo. |
 | Registro | 10 por IP | 1 hora | — |
 | Escritura de libros | 60 por IP | 15 min | Solo `POST`, `PUT` y `DELETE` sobre `/api/books`. |
@@ -913,6 +914,7 @@ Después:
 | Todos los usuarios fueron deslogueados | `SESSION_SECRET` rotado, `session` vaciada, base cambiada o `MemoryStore` reiniciado. | Revisar configuración y `session`; volver a iniciar sesión. |
 | Login responde `200` pero la siguiente petición es `401` | Cookie `Secure` sobre HTTP, `TRUST_PROXY` mal configurado o cookie descartada. | HTTPS o `NODE_ENV=development` local; revisar proxy. |
 | `403` con «Token CSRF inválido o ausente» | Token vencido, cookie `lm.csrf` ausente o `SESSION_SECRET` cambiado. | Pedir `/api/csrf-token` de nuevo y reintentar. |
+| `500` al subir una portada (`EACCES`/`Permission denied` en `/app/backend/data/covers`) | Volumen `datos_portadas` creado por una imagen anterior: quedó `root:root` y el contenedor corre como `node`. | Reparar el volumen existente: `docker compose run --rm --no-deps --user root app chown -R node:node /app/backend/data/covers`. No usar `down -v`: borra también la base y las portadas. |
 | `401`/`403` en `/api/metrics` | Sin sesión admin, token ausente o token distinto. | Sección 3.3. |
 | `relation "audit_logs" does not exist` en logs | Falta la migración 002. | Sección 5, aplicar 002. |
 | `relation "users" does not exist` | Base incorrecta o esquema no aplicado. | Verificar `DB_NAME` y ejecutar `database.sql`/migraciones. |

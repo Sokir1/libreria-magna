@@ -184,7 +184,10 @@ jobs:
     needs:
       - lint
       - test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Además del push a main (post-merge), el job corre en PRs para verificar
+    # el smoke de portadas antes de fusionar. GitHub no permite filtrar `paths`
+    # a nivel de job, así que un PR de solo documentación también lo ejecuta.
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -210,6 +213,16 @@ jobs:
           context: .
           file: ./backend/Dockerfile
           push: false
+          load: true
           tags: libreria-magna:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # El volumen se monta root:root cuando es nuevo; la imagen debe permitir
+      # que el usuario `node` cree subdirectorios de portadas. Se usa un nombre
+      # único por ejecución para no reutilizar un volumen viejo ya reparado.
+      - name: Probar que un volumen nuevo permite crear portadas
+        if: steps.dockerfile.outputs.exists == 'true'
+        run: docker run --rm --entrypoint sh -v "portadas_smoke_${{ github.run_id }}:/app/backend/data/covers" libreria-magna:ci -c 'mkdir -p /app/backend/data/covers/1'
+      - name: Limpiar el volumen del smoke
+        if: always()
+        run: docker volume rm -f "portadas_smoke_${{ github.run_id }}" || true

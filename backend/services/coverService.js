@@ -207,15 +207,27 @@ async function guardarPortada(bookId, { userId, isAdmin = false, buffer, baseDir
 
   await fs.mkdir(directorio, { recursive: true, mode: 0o700 });
 
-  // Escritura atómica: el archivo final nunca queda a medio escribir. La
-  // versión anterior con otra extensión se conserva hasta que la base
-  // confirma la ruta nueva.
-  const temporal = `${destino}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  // Escritura atómica: el archivo final nunca queda a medio escribir. Si ya
+  // existía una portada con la misma extensión, se aparta a un respaldo
+  // temporal antes de mover la nueva para poder restaurarla si la base falla.
+  const sufijo = crypto.randomBytes(6).toString('hex');
+  const temporal = `${destino}.${sufijo}.tmp`;
+  const respaldo = `${destino}.${sufijo}.bak`;
+  let tieneRespaldo = false;
   try {
     await fs.writeFile(temporal, buffer, { mode: 0o600 });
+    try {
+      await fs.rename(destino, respaldo);
+      tieneRespaldo = true;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
     await fs.rename(temporal, destino);
   } catch (error) {
     await fs.unlink(temporal).catch(() => {});
+    if (tieneRespaldo) {
+      await fs.rename(respaldo, destino).catch(() => {});
+    }
     throw error;
   }
 
@@ -229,15 +241,27 @@ async function guardarPortada(bookId, { userId, isAdmin = false, buffer, baseDir
       [relativa, libroId, Boolean(isAdmin), userId]
     );
   } catch (error) {
-    // Si la base falla después de escribir, no dejamos un archivo huérfano.
-    await fs.unlink(destino).catch(() => {});
+    // Si la base falla, restauramos la portada previa o quitamos el huérfano.
+    if (tieneRespaldo) {
+      await fs.rename(respaldo, destino).catch(() => {});
+    } else {
+      await fs.unlink(destino).catch(() => {});
+    }
     throw error;
   }
 
   if (actualizado.rows.length === 0) {
     // El libro se eliminó entre el SELECT y el UPDATE: no dejamos el archivo.
-    await fs.unlink(destino).catch(() => {});
+    if (tieneRespaldo) {
+      await fs.rename(respaldo, destino).catch(() => {});
+    } else {
+      await fs.unlink(destino).catch(() => {});
+    }
     throw new ErrorPortada('Libro no encontrado', { status: 404, code: 'PORTADA_LIBRO_AJENO' });
+  }
+
+  if (tieneRespaldo) {
+    await fs.unlink(respaldo).catch(() => {});
   }
 
   // La base ya apunta al archivo nuevo: recién ahora se borran las
@@ -347,6 +371,13 @@ async function eliminarPortada(bookId, { userId, isAdmin = false, baseDir = conf
   return { id: libroId, teniaPortada: Boolean(libro.cover_path) };
 }
 
+/** Borra el directorio completo de portadas locales de un usuario dado de baja. */
+async function eliminarPortadasDeUsuario(userId, baseDir = config.coversDir) {
+  const propietarioId = normalizarId(userId, 'usuario');
+  const directorio = resolverRutaSegura(baseDir, String(propietarioId));
+  await fs.rm(directorio, { recursive: true, force: true });
+}
+
 module.exports = {
   TAMANO_MAXIMO,
   TIPOS,
@@ -360,4 +391,5 @@ module.exports = {
   obtenerPortada,
   eliminarPortada,
   borrarArchivoPortada,
+  eliminarPortadasDeUsuario,
 };

@@ -149,9 +149,12 @@ function logout(req, res) {
   });
 }
 
+const { verificarUsuarioDeSesion } = require('../middleware/auth');
+
 // GET /api/auth/me
-function me(req, res) {
-  if (!req.session.user) return responderError(req, res, 401, 'No hay sesión activa');
+async function me(req, res) {
+  const { estado } = await verificarUsuarioDeSesion(req);
+  if (estado !== 'vigente') return responderError(req, res, 401, 'No hay sesión activa');
   return res.json({ user: req.session.user });
 }
 

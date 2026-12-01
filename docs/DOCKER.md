@@ -45,6 +45,18 @@ Copy-Item .env.example .env
 > Si PowerShell bloquea el script por la política de ejecución, usa
 > `powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 up`.
 
+> **Portadas en un volumen creado antes de esta versión:** la imagen crea
+> `/app/backend/data/covers` con dueño `node`, pero un volumen
+> `datos_portadas` que ya existía conserva `root:root` y las subidas
+> responden `500` (`EACCES`). Repáralo sin borrar datos:
+>
+> ```powershell
+> docker compose run --rm --no-deps --user root app chown -R node:node /app/backend/data/covers
+> ```
+>
+> No uses `docker compose down -v` ni `reset` para esto: borran la base de
+> datos y también las portadas.
+
 ## Servicios y puertos
 
 | Servicio | Origen | Puerto | Función |
@@ -193,6 +205,15 @@ ejecutándose en el equipo anfitrión:
 cd backend
 npm test
 ```
+
+## CI
+
+El workflow `.github/workflows/ci.yml` construye la imagen en **cada PR** y en
+cada push a `main`. GitHub Actions no permite `paths` a nivel de job, así que no
+se puede limitar la matriz a los PR que tocan Docker: el coste es una build por
+PR. El smoke de portadas corre sobre un volumen nuevo después de construir la
+imagen y protege el comportamiento post-merge; el `chown` del arranque rápido
+repara el volumen persistente sin borrar datos.
 
 ## Solución de problemas
 

@@ -248,11 +248,7 @@ test('cambiarRolConGuarda bloquea la baja del último admin con ROLLBACK', async
   assert.deepEqual(resultado, { guardado: false, usuario: null });
   assert.deepEqual(
     pool.llamadas.map((llamada) => llamada.sql),
-    [
-      'BEGIN',
-      "SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE",
-      'ROLLBACK',
-    ],
+    ['BEGIN', "SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE", 'ROLLBACK'],
     'no debe ejecutar el UPDATE y debe cerrar la transacción'
   );
   assert.equal(pool.clientes[0].liberado, true);
@@ -313,6 +309,40 @@ test('cambiarRolConGuarda hace ROLLBACK y propaga si el UPDATE falla', async () 
   assert.equal(sentencias[0], 'BEGIN');
   assert.ok(sentencias.includes('ROLLBACK'), `sin ROLLBACK en ${sentencias.join(' | ')}`);
   assert.ok(!sentencias.includes('COMMIT'));
+  assert.equal(pool.clientes[0].liberado, true);
+});
+
+test('eliminarUsuarioConGuarda impide eliminar el último admin y elimina en transacción cuando quedan más', async () => {
+  pool.setQueryHandler(async (sql) => {
+    if (sql.includes('SELECT id FROM users WHERE role')) {
+      return { rows: [{ id: 5 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  const bloqueado = await authService.eliminarUsuarioConGuarda(5);
+  assert.deepEqual(bloqueado, { eliminado: false, ultimoAdmin: true, usuario: null });
+  const sentenciasBloqueo = pool.llamadas.map((l) => l.sql);
+  assert.equal(sentenciasBloqueo[0], 'BEGIN');
+  assert.ok(sentenciasBloqueo.includes('ROLLBACK'));
+  assert.equal(pool.clientes[0].liberado, true);
+
+  pool.reset();
+  pool.setQueryHandler(async (sql) => {
+    if (sql.includes('SELECT id FROM users WHERE role')) {
+      return { rows: [{ id: 3 }, { id: 5 }], rowCount: 2 };
+    }
+    if (sql.includes('DELETE FROM users WHERE id')) {
+      return { rows: [{ id: 5 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  const ok = await authService.eliminarUsuarioConGuarda(5);
+  assert.deepEqual(ok, { eliminado: true, ultimoAdmin: false, usuario: { id: 5 } });
+  const sentenciasOk = pool.llamadas.map((l) => l.sql);
+  assert.equal(sentenciasOk[0], 'BEGIN');
+  assert.ok(sentenciasOk.includes('COMMIT'));
   assert.equal(pool.clientes[0].liberado, true);
 });
 
