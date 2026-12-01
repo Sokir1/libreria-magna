@@ -458,9 +458,16 @@ test('updateRole audita el rol anterior y traduce guard, 400 y 404', async (t) =
   assert.equal(res404.cuerpo.error, 'Usuario no encontrado');
 });
 
-test('deleteUser impide el autoborrado, responde 404 y audita la baja', async (t) => {
+test('deleteUser impide el autoborrado, protege al último admin, revoca sesiones y audita la baja', async (t) => {
+  const coverService = require('../../services/coverService');
   const auditar = t.mock.method(auditService, 'registrar', async () => true);
-  const eliminar = t.mock.method(authService, 'deleteUser', async () => ({ id: 10 }));
+  const eliminar = t.mock.method(authService, 'eliminarUsuarioConGuarda', async () => ({
+    eliminado: true,
+    ultimoAdmin: false,
+    usuario: { id: 10 },
+  }));
+  const revocar = t.mock.method(authService, 'revokeSessions', async () => {});
+  const limpiarPortadas = t.mock.method(coverService, 'eliminarPortadasDeUsuario', async () => {});
 
   const resPropio = crearRes();
   await userController.deleteUser(crearReq({ params: { id: String(ADMIN.id) }, user: ADMIN }), resPropio);
@@ -468,16 +475,26 @@ test('deleteUser impide el autoborrado, responde 404 y audita la baja', async (t
   assert.equal(resPropio.statusCode, 400);
   assert.equal(eliminar.mock.callCount(), 0);
 
-  eliminar.mock.mockImplementation(async () => null);
+  eliminar.mock.mockImplementation(async () => ({ eliminado: false, ultimoAdmin: true, usuario: null }));
+  const res409 = crearRes();
+  await userController.deleteUser(crearReq({ params: { id: '2' }, user: ADMIN }), res409);
+  assert.equal(res409.statusCode, 409);
+  assert.equal(revocar.mock.callCount(), 0);
+
+  eliminar.mock.mockImplementation(async () => ({ eliminado: false, ultimoAdmin: false, usuario: null }));
   const res404 = crearRes();
   await userController.deleteUser(crearReq({ params: { id: '99' }, user: ADMIN }), res404);
   assert.equal(res404.statusCode, 404);
 
-  eliminar.mock.mockImplementation(async () => ({ id: 10 }));
+  eliminar.mock.mockImplementation(async () => ({ eliminado: true, ultimoAdmin: false, usuario: { id: 10 } }));
   const resOk = crearRes();
   await userController.deleteUser(crearReq({ params: { id: '10' }, user: ADMIN }), resOk);
 
   assert.deepEqual(resOk.cuerpo, { message: 'Usuario eliminado' });
+  assert.equal(revocar.mock.callCount(), 1);
+  assert.equal(revocar.mock.calls[0].arguments[0], 10);
+  assert.equal(limpiarPortadas.mock.callCount(), 1);
+  assert.equal(limpiarPortadas.mock.calls[0].arguments[0], 10);
   assert.equal(auditar.mock.calls[0].arguments[0].targetId, 10);
   assert.equal(auditar.mock.calls[0].arguments[0].accion, auditService.ACCIONES.USER_DELETED);
 });

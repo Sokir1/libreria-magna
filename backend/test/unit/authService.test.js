@@ -316,6 +316,40 @@ test('cambiarRolConGuarda hace ROLLBACK y propaga si el UPDATE falla', async () 
   assert.equal(pool.clientes[0].liberado, true);
 });
 
+test('eliminarUsuarioConGuarda impide eliminar el último admin y elimina en transacción cuando quedan más', async () => {
+  pool.setQueryHandler(async (sql) => {
+    if (sql.includes('SELECT id FROM users WHERE role')) {
+      return { rows: [{ id: 5 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  const bloqueado = await authService.eliminarUsuarioConGuarda(5);
+  assert.deepEqual(bloqueado, { eliminado: false, ultimoAdmin: true, usuario: null });
+  const sentenciasBloqueo = pool.llamadas.map((l) => l.sql);
+  assert.equal(sentenciasBloqueo[0], 'BEGIN');
+  assert.ok(sentenciasBloqueo.includes('ROLLBACK'));
+  assert.equal(pool.clientes[0].liberado, true);
+
+  pool.reset();
+  pool.setQueryHandler(async (sql) => {
+    if (sql.includes('SELECT id FROM users WHERE role')) {
+      return { rows: [{ id: 3 }, { id: 5 }], rowCount: 2 };
+    }
+    if (sql.includes('DELETE FROM users WHERE id')) {
+      return { rows: [{ id: 5 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+
+  const ok = await authService.eliminarUsuarioConGuarda(5);
+  assert.deepEqual(ok, { eliminado: true, ultimoAdmin: false, usuario: { id: 5 } });
+  const sentenciasOk = pool.llamadas.map((l) => l.sql);
+  assert.equal(sentenciasOk[0], 'BEGIN');
+  assert.ok(sentenciasOk.includes('COMMIT'));
+  assert.equal(pool.clientes[0].liberado, true);
+});
+
 test('deleteUser devuelve null cuando no hay filas y el id cuando elimina', async () => {
   pool.setNextResult([]);
 

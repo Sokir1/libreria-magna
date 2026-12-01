@@ -40,6 +40,8 @@ function opcionesEstrategia({ clientID, clientSecret }) {
     clientID,
     clientSecret,
     callbackURL: '/api/auth/google/callback',
+    // Respeta X-Forwarded-Proto detrás de proxies TLS (TRUST_PROXY).
+    proxy: true,
     // Activa el almacén de state en la sesión (anti login-CSRF).
     state: true,
   };
@@ -56,8 +58,18 @@ function opcionesEstrategia({ clientID, clientSecret }) {
  */
 async function verificarGoogle(pool, profile, done) {
   try {
-    const email = profile.emails[0].value.toLowerCase();
-    const name = profile.displayName;
+    const entradaCorreo = Array.isArray(profile?.emails) ? profile.emails[0] : null;
+    const correoCrudo = typeof entradaCorreo?.value === 'string' ? entradaCorreo.value.trim() : '';
+    if (!correoCrudo) {
+      return done(null, false, { message: 'google_no_email' });
+    }
+    if (entradaCorreo?.verified === false || profile?._json?.email_verified === false) {
+      return done(null, false, { message: 'google_unverified_email' });
+    }
+
+    const email = correoCrudo.toLowerCase();
+    const nombreCrudo = typeof profile?.displayName === 'string' ? profile.displayName.trim() : '';
+    const name = (nombreCrudo || email.split('@')[0] || 'Lector').slice(0, 120);
 
     const consulta = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
     let user = consulta.rows[0];

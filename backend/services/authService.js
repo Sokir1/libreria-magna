@@ -157,6 +157,47 @@ async function cambiarRolConGuarda(userId, newRole) {
   }
 }
 
+/**
+ * Elimina un usuario con el mismo guard atómico de último administrador que
+ * `cambiarRolConGuarda`: bloquea las filas de administradores en orden fijo
+ * (`ORDER BY id FOR UPDATE`) para impedir que dos bajas concurrentes o una
+ * baja simultánea a una degradación dejen la aplicación sin admins.
+ *
+ * @param {number|string} userId
+ * @returns {Promise<{eliminado: boolean, ultimoAdmin: boolean, usuario: object|null}>}
+ */
+async function eliminarUsuarioConGuarda(userId) {
+  const cliente = await getPool().connect();
+
+  try {
+    await cliente.query('BEGIN');
+
+    const administradores = await cliente.query(
+      "SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE"
+    );
+
+    const objetivo = administradores.rows.some((fila) => Number(fila.id) === Number(userId));
+    if (objetivo && administradores.rows.length === 1) {
+      await cliente.query('ROLLBACK');
+      return { eliminado: false, ultimoAdmin: true, usuario: null };
+    }
+
+    const resultado = await cliente.query('DELETE FROM users WHERE id = $1 RETURNING id', [userId]);
+    await cliente.query('COMMIT');
+    const usuario = resultado.rows[0] || null;
+    return { eliminado: Boolean(usuario), ultimoAdmin: false, usuario };
+  } catch (error) {
+    try {
+      await cliente.query('ROLLBACK');
+    } catch {
+      // Si la conexión ya no responde, el error original sigue siendo el útil.
+    }
+    throw error;
+  } finally {
+    cliente.release();
+  }
+}
+
 async function deleteUser(userId) {
   const resultado = await getPool().query('DELETE FROM users WHERE id = $1 RETURNING id', [userId]);
   return resultado.rows[0] || null;
@@ -198,6 +239,7 @@ module.exports = {
   revokeSessions,
   getUsers,
   cambiarRolConGuarda,
+  eliminarUsuarioConGuarda,
   deleteUser,
   updateProfile,
 };

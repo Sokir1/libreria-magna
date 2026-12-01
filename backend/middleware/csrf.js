@@ -72,6 +72,14 @@ function emitirTokenCsrf(req, res) {
   res.json({ csrfToken });
 }
 
+function tokensIguales(recibido, esperado) {
+  if (typeof recibido !== 'string' || typeof esperado !== 'string') return false;
+  const bufA = Buffer.from(recibido, 'utf8');
+  const bufB = Buffer.from(esperado, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 /**
  * Guard CSRF global. La comparación explícita entre la cabecera y el token
  * de la sesión complementa a csrf-csrf y deja el chequeo de doble envío a la
@@ -86,7 +94,7 @@ function csrfProtection(req, res, next) {
     requiereToken &&
     req.session &&
     req.session.csrfToken !== undefined &&
-    req.headers['x-csrf-token'] !== req.session.csrfToken
+    !tokensIguales(req.headers['x-csrf-token'], req.session.csrfToken)
   ) {
     const error = new Error('Token CSRF inválido o ausente');
     error.status = 403;

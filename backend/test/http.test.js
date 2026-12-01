@@ -115,3 +115,9 @@ test('el panel admin incluye la tabla paginada de libros', async () => {
     assert.ok(html.includes(`id="${id}"`), `falta el contenedor ${id}`);
   }
 });
+test('el callback de Google sin credenciales responde 503 en vez de 500', async () => {
+  const res = await fetch(base + '/api/auth/google/callback');
+  assert.equal(res.status, 503);
+  const cuerpo = await res.json();
+  assert.match(cuerpo.error, /Google Login no está configurado/);
+});

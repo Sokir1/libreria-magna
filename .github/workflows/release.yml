@@ -20,13 +20,14 @@ jobs:
     steps:
       - name: Clonar el repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Empaquetar el backend sin node_modules
+      - name: Empaquetar la aplicación sin node_modules
         run: |
           mkdir -p dist
-          git archive --format=zip --prefix="libreria-magna-backend/" \
-            -o "dist/libreria-magna-backend-${GITHUB_REF_NAME}.zip" HEAD:backend
+          git archive --format=zip --prefix="libreria-magna/" \
+            -o "dist/libreria-magna-${GITHUB_REF_NAME}.zip" HEAD \
+            backend frontend docs/openapi.yaml
           (cd dist && sha256sum *.zip > SHA256SUMS.txt)
-          unzip -l "dist/libreria-magna-backend-${GITHUB_REF_NAME}.zip" | tail -n 5
+          unzip -l "dist/libreria-magna-${GITHUB_REF_NAME}.zip" | tail -n 5
       - name: Publicar GitHub Release con notas autogeneradas
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

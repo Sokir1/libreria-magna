@@ -42,6 +42,7 @@ test('opcionesEstrategia pide state real en el constructor y el callback esperad
   const opciones = opcionesEstrategia(CREDENCIALES);
 
   assert.equal(opciones.state, true);
+  assert.equal(opciones.proxy, true);
   assert.equal(opciones.clientID, CREDENCIALES.clientID);
   assert.equal(opciones.clientSecret, CREDENCIALES.clientSecret);
   assert.equal(opciones.callbackURL, '/api/auth/google/callback');
@@ -93,4 +94,30 @@ test('verificarGoogle da de alta un correo nuevo con la marca sin contraseña', 
     SIN_PASSWORD_GOOGLE,
     'https://lh3.googleusercontent.com/ana.png',
   ]);
+});
+
+test('verificarGoogle rechaza perfiles sin correo o con correo no verificado y recorta nombres largos', async () => {
+  const pool = crearFakePool();
+  const sinCorreo = await verificar(pool, { emails: [], displayName: 'Sin Correo' });
+  assert.equal(sinCorreo.err, null);
+  assert.equal(sinCorreo.user, false);
+  assert.deepEqual(sinCorreo.info, { message: 'google_no_email' });
+
+  const noVerificado = await verificar(pool, {
+    emails: [{ value: 'x@example.com', verified: false }],
+    displayName: 'X',
+  });
+  assert.equal(noVerificado.err, null);
+  assert.equal(noVerificado.user, false);
+  assert.deepEqual(noVerificado.info, { message: 'google_unverified_email' });
+  assert.equal(pool.llamadas.length, 0);
+
+  pool.setNextResult([]);
+  pool.setNextResult([{ id: 12, name: 'A'.repeat(120), email: 'largo@example.com', role: 'user' }]);
+  const largo = await verificar(pool, {
+    emails: [{ value: 'largo@example.com', verified: true }],
+    displayName: 'A'.repeat(200),
+  });
+  assert.equal(largo.err, null);
+  assert.equal(pool.llamadas[1].params[0].length, 120);
 });
