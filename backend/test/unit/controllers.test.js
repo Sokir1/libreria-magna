@@ -486,7 +486,11 @@ test('deleteUser impide el autoborrado, protege al último admin, revoca sesione
   await userController.deleteUser(crearReq({ params: { id: '99' }, user: ADMIN }), res404);
   assert.equal(res404.statusCode, 404);
 
-  eliminar.mock.mockImplementation(async () => ({ eliminado: true, ultimoAdmin: false, usuario: { id: 10 } }));
+  eliminar.mock.mockImplementation(async () => ({
+    eliminado: true,
+    ultimoAdmin: false,
+    usuario: { id: 10 },
+  }));
   const resOk = crearRes();
   await userController.deleteUser(crearReq({ params: { id: '10' }, user: ADMIN }), resOk);
 

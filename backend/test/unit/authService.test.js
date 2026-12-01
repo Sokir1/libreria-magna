@@ -248,11 +248,7 @@ test('cambiarRolConGuarda bloquea la baja del último admin con ROLLBACK', async
   assert.deepEqual(resultado, { guardado: false, usuario: null });
   assert.deepEqual(
     pool.llamadas.map((llamada) => llamada.sql),
-    [
-      'BEGIN',
-      "SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE",
-      'ROLLBACK',
-    ],
+    ['BEGIN', "SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE", 'ROLLBACK'],
     'no debe ejecutar el UPDATE y debe cerrar la transacción'
   );
   assert.equal(pool.clientes[0].liberado, true);
